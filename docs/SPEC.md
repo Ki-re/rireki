@@ -227,7 +227,8 @@ Titles, descriptions, names and notes come from web pages.
   that it never counts as the user's approval.
 - Limits: single-line fields 200 characters, notes and answers 10 000, description 20 000, URLs
   `http`/`https` only, 2 000, document source 200 000. SQL parameters only.
-- No operation takes a file path or reaches the network.
+- Only `store_backup` and `job_export` take a file path, and only for a new file. No operation
+  reaches the network.
 
 ## 10. Adoption
 

@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::board::Board;
-use crate::model::{ApplicationState, Day, ListingId};
+use crate::model::{Day, ListingId};
 use crate::store::{Env, Tx};
 
 /// Creates the file, which must not exist, and lets `fill` write it. A failure leaves none behind.
@@ -21,6 +21,27 @@ fn create<T>(path: &str, fill: impl FnOnce(File, &Path) -> Result<T>) -> Result<
     let path = Path::new(path);
     if !path.is_absolute() {
         return Err(invalid("path", "must be an absolute path"));
+    }
+    // Windows drops dots and spaces at the end and has no capitals in names.
+    let path = &std::path::absolute(path).map_err(|error| failed(&error))?;
+    let name = path.to_string_lossy();
+    // SQLite takes files with these endings for parts of the database next to them: it would delete
+    // what is there, or a new file with such a name.
+    let parts = ["-journal", "-wal", "-shm"];
+    if parts
+        .iter()
+        .any(|part| name.to_ascii_lowercase().ends_with(part))
+    {
+        return Err(invalid("path", "must not end like a part of a database"));
+    }
+    for part in parts {
+        if fs::symlink_metadata(format!("{name}{part}")).is_ok() {
+            return Err(Error::conflict(
+                "file_exists",
+                format!("there is a file already whose name is `path` with `{part}`"),
+            )
+            .with_hint("It may hold data of a database. Choose another name."));
+        }
     }
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -209,12 +230,10 @@ fn table(tx: &Tx<'_>) -> Result<(String, u32)> {
             let mut applications: Vec<_> = made(ad.id)
                 .map(|sent| {
                     let brief = &sent.brief;
-                    // A claim was not sent.
-                    let day = (sent.state != ApplicationState::Claimed).then_some(brief.date);
                     [
                         sent.id.to_string(),
                         sent.state.as_str().to_owned(),
-                        text(day.map(|day| day.to_string())),
+                        text(sent.sent_on.map(|day| day.to_string())),
                         text(brief.result.map(|result| result.as_str().to_owned())),
                     ]
                 })
@@ -234,9 +253,21 @@ fn table(tx: &Tx<'_>) -> Result<(String, u32)> {
 }
 
 /// A quoted field. An ad is written by a stranger, and a spreadsheet runs what starts like a
-/// formula; an apostrophe in front makes it text.
+/// formula; an apostrophe in front makes it text. Where a spreadsheet separates fields by semicolons
+/// or tabs, one can also start inside of this field.
 fn cell(text: &str) -> String {
-    let is_formula = text.starts_with(['=', '+', '-', '@', '\t', '\r', '＝', '＋', '－', '＠']);
-    let mark = if is_formula { "'" } else { "" };
-    format!("\"{mark}{}\"", text.replace('"', "\"\""))
+    let mut cell = String::from("\"");
+    let mut is_start = true;
+    for c in text.chars() {
+        if is_start && "=+-@\t\r＝＋－＠".contains(c) {
+            cell.push('\'');
+        }
+        if c == '"' {
+            cell.push('"');
+        }
+        cell.push(c);
+        is_start = [';', '\t', '\r', '\n'].contains(&c);
+    }
+    cell.push('"');
+    cell
 }

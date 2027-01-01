@@ -61,6 +61,27 @@ fn no_file_is_overwritten_and_a_failure_leaves_none() {
         let error = store.fails(op, json!({"path": missing}), "io");
         assert!(!json!(error).to_string().contains("SECRET"));
     }
+    // SQLite would delete these next to a new database.
+    for part in ["-journal", "-wal", "-shm"] {
+        let beside = directory.path().join(format!("new{part}"));
+        fs::write(&beside, "mine").unwrap();
+        for op in ["store_backup", "job_export"] {
+            let path = directory.path().join("new");
+            store.fails(op, json!({"path": path}), "conflict");
+            assert!(!path.exists());
+            assert_eq!(fs::read_to_string(&beside).unwrap(), "mine");
+            let part = store.home.path().join(format!("rireki.db{part}"));
+            store.fails(op, json!({"path": part}), "invalid_input");
+        }
+        fs::remove_file(beside).unwrap();
+    }
+    let path = store.home.path().join("rireki.db-JOURNAL");
+    store.fails("store_backup", json!({"path": path}), "invalid_input");
+    #[cfg(windows)]
+    {
+        let path = store.home.path().join("rireki.db-journal.");
+        store.fails("store_backup", json!({"path": path}), "invalid_input");
+    }
     let own = store.home.path().join("rireki.db");
     store.fails("store_backup", json!({"path": own}), "conflict");
 }
@@ -97,4 +118,34 @@ fn an_export_has_every_ad_and_runs_no_formula() {
     // A claim has no day on which it was sent.
     assert!(lines[2].ends_with("\"claimed\",\"\",\"\""), "{}", lines[2]);
     assert!(lines[1].ends_with("\"\",\"\",\"\",\"\""), "{}", lines[1]);
+}
+
+#[test]
+fn an_export_gives_a_day_of_sending_only_when_it_is_known() {
+    let store = Store::new();
+    let directory = TestHome::new();
+    for (name, state, on) in [
+        ("owl", "submitted", json!(null)),
+        ("fox", "submitted", json!("2026-11-02")),
+        ("elk", "unconfirmed", json!("2026-11-03")),
+    ] {
+        let application = json!({"state": state, "evidence": "a mail", "on": on});
+        store.ok(
+            "application_record",
+            json!({"listing_id": store.plain_ad(name).listing, "application": application}),
+        );
+    }
+    store.ad(json!({"title": "Foo;=1+1;\"x\"", "url": "https://example.com/1"}));
+    let path = directory.path().join("jobs.csv");
+    store.ok("job_export", json!({"path": path}));
+    let table = fs::read_to_string(&path).unwrap();
+    let lines: Vec<_> = table.lines().collect();
+    assert!(lines[1].contains("\"Foo;'=1+1;\"\"x\"\"\""), "{}", lines[1]);
+    for (line, end) in [
+        (lines[2], "\"unconfirmed\",\"\",\"\""),
+        (lines[3], "\"submitted\",\"2026-11-02\",\"\""),
+        (lines[4], "\"submitted\",\"\",\"\""),
+    ] {
+        assert!(line.ends_with(end), "{line}");
+    }
 }

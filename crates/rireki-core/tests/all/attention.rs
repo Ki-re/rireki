@@ -38,12 +38,14 @@ fn jobs_that_close_soon_are_listed_until_something_was_sent() {
     let claimed = closing("Claimed", 2);
     let sent = closing("Sent", 3);
     let skipped = closing("Skipped", 4);
+    let dropped = closing("Dropped", 1);
     store.begin(&claimed.listing);
+    store.begin(&dropped.listing);
     store.apply(&sent.listing);
-    store.ok(
-        "job_update",
-        json!({"job_id": skipped.job, "disposition": "skipped", "skip_reason": "far"}),
-    );
+    for job in [skipped.job, dropped.job] {
+        let input = json!({"job_id": job, "disposition": "skipped", "skip_reason": "far"});
+        store.ok("job_update", input);
+    }
     // Of two ads of a job, the one that closes first counts.
     store.ad(
         json!({"title": "Today", "url": "https://jobs.example.com/again",
@@ -56,7 +58,7 @@ fn jobs_that_close_soon_are_listed_until_something_was_sent() {
     assert_eq!(output["closing"][0]["listing_id"], json!(today.listing));
     assert_eq!(output["closing"][0]["begin_refusal"], Value::Null);
     assert_eq!(output["closing"][1]["begin_refusal"], "already_applied");
-    assert_eq!(titles(&output["unfinished"]), ["Claimed"]);
+    assert_eq!(titles(&output["unfinished"]), ["Claimed", "Dropped"]);
 
     let output = store.ok(
         "attention_list",

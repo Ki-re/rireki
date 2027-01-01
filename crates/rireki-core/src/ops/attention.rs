@@ -130,6 +130,7 @@ impl Op<Env> for AttentionList {
         let last = shifted(tx, today, i64::from(input.closing_within_days))?;
         let closing: Vec<_> = closing(tx, today, last)?
             .into_iter()
+            .filter(|(job, ..)| !board.is_skipped(*job))
             .filter(|(job, ..)| matches!(board.status(*job), JobStatus::Open | JobStatus::Claimed))
             .collect();
 
