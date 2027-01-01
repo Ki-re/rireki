@@ -70,7 +70,7 @@ An application goes through these steps. Each is refused when the one before is 
 
 Take the archive for Linux, Windows or macOS from the
 [releases page](https://github.com/Ki-re/rireki/releases), put `rireki` on your `PATH`, and read
-how agents are meant to use it with `rireki guide`. Checksums are in `SHA256SUMS`. Linux needs glibc 2.35
+how agents are meant to use it with `rireki guide`. Checksums are in `SHA256SUMS`. Linux needs glibc 2.34
 or later, so not Alpine. The binaries are not signed, so Windows and macOS may ask before they run one.
 
 Or build it, with Rust from [rustup](https://rustup.rs) and a C compiler:
