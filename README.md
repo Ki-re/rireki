@@ -32,46 +32,111 @@ and the same applications, and is refused when it is about to apply twice.
 - **A crash around the submit button is no mystery.** The send is marked before the
   click. If the session dies, the next one is told to check the site first.
 - **CVs and letters for each job.** The user's own LaTeX CV is the master. Agents
-  fill in the slots it marks; their text can never become LaTeX code. Skills for
-  tailoring, letters and review are in [`skills/`](skills).
+  fill in the slots it marks; their text can never become LaTeX code.
+  [Skills](#skills) tailor, write and review.
 - **Local.** One SQLite file on your machine. No account, no network access.
 
 It protects only against agents that ask it first, and it cannot prove that a
 human gave an approval. [The specification](docs/SPEC.md#4-limits-of-what-it-can-guarantee)
 says what it can and cannot guarantee.
 
+## How agents use it
+
+The same operations, with the same errors, are available three ways:
+
+| Interface | Example |
+|---|---|
+| MCP server | `rireki mcp` offers one tool per operation |
+| Command line | `rireki job_find query=lighthouse` |
+| Batch | `rireki batch` answers one JSON line with one JSON line |
+
+`rireki ops` lists the operations, `rireki schema <operation>` prints the input and output of
+one, and `rireki guide` explains the flow.
+
+An application goes through these steps. Each is refused when the one before is missing:
+
+| Step | Operation | What it is for |
+|---|---|---|
+| Look | `job_find` | Is the job known? Was it applied to? |
+| Record | `listing_add` | Store the ad, and see what looks like it |
+| Claim | `application_begin` | From here no other session can apply |
+| Prepare | `application_prepare` | Exactly what will be sent |
+| Approve | `application_approve` | Your words, for that and nothing else |
+| Mark | `application_send_start` | Right before the click |
+| Settle | `application_resolve` | What the site shows: sent, or not |
+| Follow | `application_outcome` | What comes back |
+
 ## Quick start
 
-Build it from source; the toolchain is pinned in `rust-toolchain.toml`:
+There are no binaries yet. Install Rust with [rustup](https://rustup.rs) and a C compiler, then
+build it:
 
 ```sh
-cargo install --path crates/rireki-cli --locked
+cargo install --git https://github.com/Ki-re/rireki rireki-cli --locked
 rireki guide
 ```
 
-Connect it to your agents as an MCP server on stdin and stdout:
-
-```json
-{"mcpServers": {"rireki": {"command": "rireki", "args": ["mcp"]}}}
-```
-
-Or call it on the command line. Ads go in on stdin, because shells change quotes:
+Connect your agents with the line for yours:
 
 ```sh
-echo '{"title": "Lighthouse keeper", "employer": "Example Coast",
-       "url": "https://example.com/jobs/1"}' | rireki listing_add --json -
-rireki job_find query=lighthouse
+claude mcp add --scope user rireki -- rireki mcp
+codex mcp add rireki -- rireki mcp
+copilot mcp add rireki -- rireki mcp
 ```
 
-`rireki ops` lists the operations and `rireki schema <operation>` prints the input
-and output of one. The command line, `rireki batch` and the MCP server offer the
-same operations with the same errors.
+Most other MCP clients take this entry in their configuration:
 
-Agents follow the tracker only if they are told to. Add a line like this to the
-instructions you give them:
+```json
+{ "mcpServers": { "rireki": { "command": "rireki", "args": ["mcp"] } } }
+```
+
+If the client does not find `rireki`, write its full path.
+
+**Then tell them to use it.** An agent that does not ask the tracker is not stopped by it. Add this to the
+instructions you give your agents, such as `AGENTS.md` or `CLAUDE.md`:
 
 > Job applications: record every listing in `rireki` and follow its claim flow
 > (`rireki guide`). Never submit an application the tracker refused or does not know.
+
+### Try it
+
+Record an ad. JSON goes in on stdin, because shells change quotes:
+
+```sh
+echo '{"title": "Lighthouse keeper", "employer": "Example Coast", "city": "Exampleton",
+       "url": "https://example.com/jobs/1"}' | rireki listing_add --json - --pretty
+```
+
+Claim the job with the `listing_id` of the answer. A second claim, from any session, is refused
+with the reason and what to do:
+
+```sh
+rireki application_begin listing_id=<listing-id> --idempotency-key first-claim
+rireki application_begin listing_id=<listing-id> --idempotency-key second-claim
+```
+
+Give the claim up again, and see what is left open:
+
+```sh
+rireki application_release application_id=<application-id> reason="only a try"
+rireki application_list
+```
+
+To try it without touching your real store, add `--home <directory>` to each call.
+
+## Skills
+
+Agents that support skills (`SKILL.md`) get more detailed guidance from [`skills/`](skills). Copy the
+directories into your agent's skill directory, for example `~/.claude/skills`:
+
+| Skill | Does |
+|---|---|
+| [`use-rireki`](skills/use-rireki/SKILL.md) | Records ads and applications and follows the claim flow. The guide for every agent |
+| [`tailor-cv`](skills/tailor-cv/SKILL.md) | Adapts your LaTeX CV to one job, from what it and your confirmed facts say |
+| [`write-cover-letter`](skills/write-cover-letter/SKILL.md) | Writes one letter for one job, in the language of the ad |
+| [`review-application`](skills/review-application/SKILL.md) | Four fresh readers check a CV or letter: recruiter, hiring manager, editor and fact checker |
+
+Copy all four: they hand over to each other. Building the PDF needs a LaTeX installation.
 
 ## Your data
 
@@ -79,12 +144,13 @@ The store is `~/.rireki/rireki.db`, or in the directory named by `RIREKI_HOME`. 
 holds private data and is not encrypted. Back it up by copying the directory while
 no process uses it. PDFs are not stored, only their names and SHA-256.
 
-## Dodai
+## Documents
 
-[`crates/dodai`](crates/dodai) is the engine: a SQLite store with typed operations
-that are offered on the command line, in batch mode and over MCP with the same
-names, schemas and errors. It knows nothing about jobs. It started as a copy of
-the engine in [Buhin](https://github.com/Ki-re/buhin) at `7d710e3`.
+| Read | For |
+|---|---|
+| [`docs/SPEC.md`](docs/SPEC.md) | What it guarantees, the duplicate rules and every decision |
+| [`AGENTS.md`](AGENTS.md) | Changing Rireki, for humans and agents |
+| [`crates/dodai`](crates/dodai/README.md) | **Dodai**, the engine below it: build your own tool for agents |
 
 ## License
 

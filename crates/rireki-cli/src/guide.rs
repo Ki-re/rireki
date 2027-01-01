@@ -81,9 +81,18 @@ effect on its own.
 
 #[cfg(test)]
 mod tests {
+    use rireki_core::model::code;
     use rireki_core::ops::registry;
 
     use super::*;
+
+    const DOCUMENTS: [&str; 5] = [
+        include_str!("../../../README.md"),
+        include_str!("../../../skills/use-rireki/SKILL.md"),
+        include_str!("../../../skills/tailor-cv/SKILL.md"),
+        include_str!("../../../skills/write-cover-letter/SKILL.md"),
+        include_str!("../../../skills/review-application/SKILL.md"),
+    ];
 
     #[test]
     fn the_rule_comes_first() {
@@ -102,6 +111,38 @@ mod tests {
             assert!(opening.contains(rule), "{rule}");
         }
         assert!(INSTRUCTIONS.chars().count() < 2_600);
+    }
+
+    #[test]
+    fn the_documents_name_only_what_exists() {
+        let codes = [
+            code::ALREADY_APPLIED,
+            code::POSSIBLE_DUPLICATE,
+            code::JOB_SKIPPED,
+            code::APPROVAL_REQUIRED,
+            code::UNCONFIRMED,
+            code::WRONG_STATE,
+        ];
+        let is_known = |word: &str| {
+            // A field or value, or a value that only a description names.
+            let forms = [format!("\"{word}\""), format!("`{word}`")];
+            let names = |schema: &str| forms.iter().any(|form| schema.contains(form));
+            codes.iter().any(|code| code.as_str() == word)
+                || registry().iter().any(|operation| {
+                    operation.name == word
+                        || names(&operation.input_schema.to_string())
+                        || names(&operation.output_schema.to_string())
+                })
+        };
+        for text in DOCUMENTS {
+            // Every second piece is between backticks.
+            for piece in text.split('`').skip(1).step_by(2) {
+                let is_name = |c: char| c.is_ascii_lowercase() || c == '_';
+                if piece.contains('_') && piece.chars().all(is_name) {
+                    assert!(is_known(piece), "{piece}");
+                }
+            }
+        }
     }
 
     #[test]

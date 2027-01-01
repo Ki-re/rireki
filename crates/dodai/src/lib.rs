@@ -30,3 +30,8 @@ pub use engine::Engine;
 pub use error::{Error, ErrorCode, Result};
 pub use json::Json;
 pub use op::{CallMeta, Op, Reply, Tx};
+
+/// Compiles the example of the README.
+#[cfg(all(doctest, feature = "cli"))]
+#[doc = include_str!("../README.md")]
+struct Readme;

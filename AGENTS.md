@@ -1,5 +1,9 @@
 # Working on Rireki
 
+To **use** Rireki, read [`skills/use-rireki/SKILL.md`](skills/use-rireki/SKILL.md) or run
+`rireki guide`. To build on or change the engine, read
+[`crates/dodai/AGENTS.md`](crates/dodai/AGENTS.md). This file is for changing Rireki.
+
 Rules for every contributor, human or agent. Read [`docs/SPEC.md`](docs/SPEC.md) before changing
 code.
 
@@ -19,7 +23,7 @@ cargo test --workspace --all-features
 | `crates/dodai` | The engine: store, operations, command line, MCP. No word about jobs |
 | `crates/rireki-core` | Schema, keys, duplicate rules, LaTeX slots and every operation |
 | `crates/rireki-cli` | The binary: its name, the instructions and the guide |
-| `skills` | How agents tailor a CV, write a letter and review both |
+| `skills` | How agents use the tracker, tailor a CV, write a letter and review both |
 
 ## Rules
 
