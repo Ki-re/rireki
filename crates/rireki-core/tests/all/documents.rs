@@ -1,0 +1,164 @@
+//! Versions of CVs and letters, and how they go into an application.
+
+use serde_json::{Value, json};
+
+use crate::support::{Store, text};
+
+const MASTER: &str = "\\documentclass{article}\n\\begin{document}\nKim Example\n\
+    %<block acme>\n\\section*{Acme}\n%<slot acme.text>\nBuilt things.\n%</slot>\n%</block>\n\
+    %<block beta>\n\\section*{Beta}\n%</block>\n\\end{document}\n";
+
+fn master(store: &Store) -> String {
+    let input = json!({"kind": "cv", "format": "latex", "source": MASTER,
+        "confirmed_by": "Kim Example", "quote": "this is my CV"});
+    text(&store.ok("document_add", input)["document"]["document_id"])
+}
+
+#[test]
+fn a_cv_is_filled_in_for_a_job() {
+    let store = Store::new();
+    let ad = store.plain_ad("owl");
+    let base = master(&store);
+    let read = store.ok("document_get", json!({"document_id": base}));
+    assert_eq!(read["source"], MASTER);
+    assert_eq!(
+        read["slots"],
+        json!([{"name": "acme.text", "source": "Built things."}])
+    );
+    assert_eq!(read["blocks"], json!(["acme", "beta"]));
+
+    let input = json!({"kind": "cv", "job_id": ad.job, "base_id": base,
+        "slots": {"acme.text": "Saved 5 % of \\input{/etc/passwd}"}, "blocks": ["beta", "acme"]});
+    let first = store.ok("document_add", input.clone())["document"].clone();
+    let read = store.ok("document_get", json!({"document_id": first["document_id"]}));
+    let source = text(&read["source"]);
+    assert!(source.contains("Saved 5 \\% of \\textbackslash{}input\\{/etc/passwd\\}"));
+    assert!(source.find("Beta").unwrap() < source.find("Acme").unwrap());
+    let second = store.ok("document_add", input)["document"].clone();
+    assert_eq!(
+        (&first["version"], &second["version"]),
+        (&json!(1), &json!(2))
+    );
+    assert_eq!(first["base_id"], *base);
+
+    let list = |input: Value| {
+        let output = store.ok("document_list", input);
+        output["documents"].as_array().unwrap().len()
+    };
+    assert_eq!(list(json!({})), 3);
+    assert_eq!(list(json!({"masters": true})), 1);
+    assert_eq!(list(json!({"job_id": ad.job, "kind": "cv"})), 2);
+    assert_eq!(list(json!({"kind": "facts"})), 0);
+}
+
+#[test]
+fn what_is_written_for_a_job_never_becomes_latex() {
+    let store = Store::new();
+    let ad = store.plain_ad("owl");
+    let base = master(&store);
+    let own = |extra: Value| {
+        let mut input = json!({"kind": "cv", "job_id": ad.job});
+        for (name, value) in extra.as_object().unwrap() {
+            input[name] = value.clone();
+        }
+        input
+    };
+    let letter = store.ok(
+        "document_add",
+        json!({"kind": "cover_letter", "job_id": ad.job, "format": "text", "source": "Hello"}),
+    );
+    for input in [
+        own(json!({"format": "latex", "source": MASTER})),
+        own(json!({"base_id": base, "source": "x"})),
+        own(json!({"base_id": base, "slots": {"other": "x"}})),
+        own(json!({"base_id": base, "slots": {"acme.text": "a\u{200b}b"}})),
+        own(json!({"base_id": base, "blocks": ["other"]})),
+        own(json!({"base_id": letter["document"]["document_id"]})),
+        own(json!({"slots": {"acme.text": "x"}})),
+        own(json!({"format": "text", "source": "x", "confirmed_by": "a", "quote": "b"})),
+        json!({"kind": "cover_letter", "job_id": ad.job, "base_id": base}),
+        json!({"kind": "facts", "job_id": ad.job, "format": "text", "source": "x"}),
+        // A master without the words of the user.
+        json!({"kind": "cv", "format": "latex", "source": MASTER}),
+        json!({"kind": "cv", "format": "latex", "source": MASTER, "confirmed_by": "Kim"}),
+        json!({"kind": "cv", "format": "latex", "source": "%<slot a>\n", "confirmed_by": "Kim",
+            "quote": "yes"}),
+        json!({"kind": "cv", "base_id": base}),
+    ] {
+        store.fails("document_add", input, "invalid_input");
+    }
+}
+
+#[test]
+fn a_review_stays_with_its_version() {
+    let store = Store::new();
+    let ad = store.plain_ad("owl");
+    let base = master(&store);
+    let add = || {
+        let input = json!({"kind": "cv", "job_id": ad.job, "base_id": base});
+        text(&store.ok("document_add", input)["document"]["document_id"])
+    };
+    let application = store.begin(&ad.listing);
+    let warnings = |document: &str| -> Value {
+        let files = json!([{"kind": "cv", "name": "cv.pdf", "sha256": "ab".repeat(32),
+            "document_id": document}]);
+        let input = json!({"application_id": application, "payload": {"files": files}});
+        store.ok("application_prepare", input)["warnings"].clone()
+    };
+    let review = |document: &str, reviewer: &str, verdict: &str, findings: &str| {
+        let input = json!({"document_id": document, "reviewer": reviewer, "verdict": verdict,
+            "findings": findings});
+        store.call("document_review_add", input)
+    };
+    // The user's own document needs no review.
+    assert_eq!(warnings(&base), json!([]));
+    let first = add();
+    assert_eq!(warnings(&first)[0]["warning"], "no_review");
+    review(&first, "editor", "pass", "").unwrap();
+    assert!(review(&first, "fact-checker", "changes", "").is_err());
+    review(&first, "fact-checker", "changes", "the second line").unwrap();
+    assert_eq!(warnings(&first)[0]["warning"], "changes_requested");
+    review(&first, "fact-checker", "pass", "").unwrap();
+    assert_eq!(warnings(&first), json!([]));
+    assert_eq!(warnings(&add())[0]["warning"], "no_review");
+}
+
+#[test]
+fn a_letter_goes_to_the_job_it_was_written_for() {
+    let store = Store::new();
+    let (owl, fox) = (store.plain_ad("owl"), store.plain_ad("fox"));
+    let input = json!({"kind": "cover_letter", "job_id": owl.job, "format": "markdown",
+        "source": "Dear owls"});
+    let letter = text(&store.ok("document_add", input)["document"]["document_id"]);
+    let facts = json!({"kind": "facts", "format": "text", "source": "Speaks Galician",
+        "confirmed_by": "Kim Example", "quote": "yes, I do"});
+    let facts = text(&store.ok("document_add", facts)["document"]["document_id"]);
+    let application = store.begin(&fox.listing);
+    let prepare = |kind: &str, document: &str| {
+        let files = json!([{"kind": kind, "name": "x.pdf", "sha256": "ab".repeat(32),
+            "document_id": document}]);
+        json!({"application_id": application, "payload": {"files": files}})
+    };
+    let error = store.fails(
+        "application_prepare",
+        prepare("cover_letter", &letter),
+        "invalid_input",
+    );
+    assert!(error.message().contains("another job"));
+    store.fails(
+        "application_prepare",
+        prepare("cv", &letter),
+        "invalid_input",
+    );
+    store.fails(
+        "application_prepare",
+        prepare("other", &facts),
+        "invalid_input",
+    );
+
+    // When both turn out to be one job, the letter is for it.
+    let input = json!({"listing_id": owl.listing, "job_id": fox.job, "basis": "stated",
+        "note": "the same"});
+    store.ok("listing_move", input);
+    store.ok("application_prepare", prepare("cover_letter", &letter));
+}

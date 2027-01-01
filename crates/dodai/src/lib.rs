@@ -16,6 +16,7 @@ pub mod op;
 #[cfg(feature = "testkit")]
 #[allow(
     clippy::expect_used,
+    clippy::indexing_slicing,
     clippy::panic,
     clippy::unwrap_used,
     reason = "test support reports a failure by panicking"
