@@ -68,12 +68,15 @@ An application goes through these steps. Each is refused when the one before is 
 
 ## Quick start
 
-There are no binaries yet. Install Rust with [rustup](https://rustup.rs) and a C compiler, then
-build it:
+Take the archive for Linux, Windows or macOS from the
+[releases page](https://github.com/Ki-re/rireki/releases), put `rireki` on your `PATH`, and read
+how agents are meant to use it with `rireki guide`. Checksums are in `SHA256SUMS`. Linux needs glibc 2.35
+or later, so not Alpine. The binaries are not signed, so Windows and macOS may ask before they run one.
+
+Or build it, with Rust from [rustup](https://rustup.rs) and a C compiler:
 
 ```sh
 cargo install --git https://github.com/Ki-re/rireki rireki-cli --locked
-rireki guide
 ```
 
 Connect your agents with the line for yours:
@@ -122,6 +125,13 @@ rireki application_release application_id=<application-id> reason="only a try"
 rireki application_list
 ```
 
+See what needs attention: unfinished applications, jobs that close soon, and applications without
+news for two weeks:
+
+```sh
+rireki attention_list --pretty
+```
+
 To try it without touching your real store, add `--home <directory>` to each call.
 
 ## Skills
@@ -140,9 +150,25 @@ Copy all four: they hand over to each other. Building the PDF needs a LaTeX inst
 
 ## Your data
 
-The store is `~/.rireki/rireki.db`, or in the directory named by `RIREKI_HOME`. It
-holds private data and is not encrypted. Back it up by copying the directory while
-no process uses it. PDFs are not stored, only their names and SHA-256.
+The store is `~/.rireki/rireki.db`, or in the directory named by `RIREKI_HOME`. It holds private
+data and is not encrypted. PDFs are not stored, only their names and SHA-256.
+
+**Back it up** at any time, also while agents use it. Paths are absolute and nothing is
+overwritten:
+
+```sh
+rireki store_backup path="$HOME/rireki-backup.db"
+```
+
+**Restore it** when no agent is running: move `rireki.db`, `rireki.db-wal` and `rireki.db-shm` out of
+the directory of the store, and copy the backup there as `rireki.db`. Applications recorded after the
+backup are then unknown to Rireki, and it cannot warn about them.
+
+**Open it in a spreadsheet** with a table of every ad and its application:
+
+```sh
+rireki job_export path="$HOME/jobs.csv"
+```
 
 ## Documents
 
@@ -150,7 +176,7 @@ no process uses it. PDFs are not stored, only their names and SHA-256.
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | What it guarantees, the duplicate rules and every decision |
 | [`AGENTS.md`](AGENTS.md) | Changing Rireki, for humans and agents |
-| [`crates/dodai`](crates/dodai/README.md) | **Dodai**, the engine below it: build your own tool for agents |
+| [Dodai](https://github.com/Ki-re/dodai) | The engine below it: build your own tool for agents |
 
 ## License
 

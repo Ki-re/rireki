@@ -2,8 +2,10 @@
 #![cfg(test)]
 
 mod applying;
+mod attention;
 mod documents;
 mod duplicates;
+mod files;
 mod finding;
 mod past;
 mod safety;

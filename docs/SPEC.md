@@ -251,7 +251,12 @@ Proposed addition to `~/.agents/GUIDELINES.md` (the user decides whether to add 
   `possible_duplicate`, `job_skipped`, `approval_required`, `unconfirmed`, `wrong_state`. A key sent to an operation
   that takes none is `idempotency_key_refused`.
 - Store: `RIREKI_HOME`, else `~/.rireki`; one SQLite file, WAL, `synchronous = FULL`. It
-  holds private data and stays on the machine. Back it up by copying with no process running.
+  holds private data and stays on the machine.
+- `store_backup` copies one snapshot of it through SQLite, also while others write, checks the copy
+  and never overwrites a file. `job_export` writes a CSV table; a field that a spreadsheet would run
+  as a formula gets an apostrophe in front, because ads are written by strangers.
+- `attention_list` computes what is unfinished, closes soon or has had no news for long. It
+  decides nothing: silence is no result, and no state changes with time.
 - `--actor` or `RIREKI_ACTOR`, else the MCP client name, is recorded on every event.
 
 ## 12. Shared engine
@@ -302,6 +307,10 @@ can use the store without `clap`.
   calls by name reach the right one.
 
 ### Order and location (decided: A)
+
+**Since 2027-01-01 the engine is at <https://github.com/Ki-re/dodai>**, earlier than planned below,
+and Rireki uses it by tag. It had proved to build without Rireki, and buhin's engine had hardly
+moved. Buhin still has its own copy. The text below is the decision as it was made.
 
 **Seed a copy, build rireki on it, move buhin later.** The engine starts as `crates/dodai`
 in the rireki repository, copied from buhin 7d710e3 with that commit recorded. Before buhin
@@ -412,7 +421,7 @@ reported to the user, not followed. No hidden text or keyword stuffing.
 | Question | Answer |
 |---|---|
 | Names | Rireki (tracker), Dodai (engine) |
-| Engine | Seed a copy in the tracker's repository; own repository when buhin moves |
+| Engine | Seeded as a copy in the tracker's repository; since 2027-01-01 in its own, used by tag |
 | Repository, license | Public, MIT, for tracker and engine |
 | CV sent | File name and hash |
 | Applying again | Allowed with a reason, after a final result |
@@ -431,7 +440,7 @@ reported to the user, not followed. No hidden text or keyword stuffing.
    employer hidden on both.
 5. A wrong link is undone with `listing_move`, with history of both.
 6. Importing the same file twice changes nothing the second time.
-7. Every error code has a test; the engine builds and tests without rireki.
+7. Every error code has a test; the engine has its own repository and tests.
 8. Past evidence imported onto a claim or a running send never lets a second send through, and a
    second import changes nothing, whatever happened in between. Two unknown past applications
    both block until both are resolved; the same key with stronger evidence is taken in.

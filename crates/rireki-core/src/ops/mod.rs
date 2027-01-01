@@ -7,8 +7,10 @@ use dodai::op::{Operation, Registry};
 use crate::store::Env;
 
 pub mod applications;
+pub mod attention;
 pub mod claims;
 pub mod documents;
+pub mod files;
 pub mod jobs;
 pub mod listings;
 pub mod past;
@@ -34,10 +36,13 @@ static REGISTRY: LazyLock<Registry<Env>> = LazyLock::new(|| {
         Operation::of::<past::ApplicationRecord>(),
         Operation::of::<sending::ApplicationOutcome>(),
         Operation::of::<applications::ApplicationList>(),
+        Operation::of::<attention::AttentionList>(),
         Operation::of::<documents::DocumentAdd>(),
         Operation::of::<documents::DocumentGet>(),
         Operation::of::<documents::DocumentList>(),
         Operation::of::<documents::DocumentReviewAdd>(),
+        Operation::of::<files::JobExport>(),
+        Operation::of::<files::StoreBackup>(),
     ])
 });
 

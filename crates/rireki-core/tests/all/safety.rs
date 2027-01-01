@@ -166,6 +166,7 @@ fn no_error_repeats_a_text_that_was_sent_or_stored() {
         "application_outcome": {"application_id": application, "result": "viewed",
             "on": "2026-01-01", "note": "a"},
         "application_list": {"state": "claimed", "limit": 1},
+        "attention_list": {"closing_within_days": 1, "silent_for_days": 1, "limit": 1},
         "document_add": {"kind": "cv", "job_id": stored.job, "name": "a", "format": "text",
             "source": "a", "base_id": id, "slots": {"a": "b"}, "blocks": ["a"],
             "confirmed_by": "a", "quote": "a"},
@@ -173,6 +174,8 @@ fn no_error_repeats_a_text_that_was_sent_or_stored() {
         "document_list": {"kind": "cv", "job_id": stored.job, "masters": false, "limit": 1},
         "document_review_add": {"document_id": id, "reviewer": "a", "verdict": "pass",
             "findings": "a"},
+        "job_export": {"path": "a"},
+        "store_backup": {"path": "a"},
     });
     let mut errors = 0;
     for operation in ops::registry().iter() {

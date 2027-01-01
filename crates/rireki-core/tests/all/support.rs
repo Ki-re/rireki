@@ -15,7 +15,11 @@ pub struct Store {
 
 impl Store {
     pub fn new() -> Self {
-        let home = TestHome::new();
+        Self::at(TestHome::new())
+    }
+
+    /// The store that is or will be in this directory.
+    pub fn at(home: TestHome) -> Self {
         let rireki = open(home.home()).unwrap();
         Self {
             home,
