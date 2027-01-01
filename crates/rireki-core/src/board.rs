@@ -355,8 +355,9 @@ impl Board {
         let mut rules = BTreeSet::new();
         for a in self.ads(job) {
             for b in self.ads(other) {
-                let is_similar = similar(&a.title_words, &b.title_words)
-                    || (!a.title_key.is_empty() && a.title_key == b.title_key);
+                let same_title = (!a.title_key.is_empty() && a.title_key == b.title_key)
+                    || (!a.title_words.is_empty() && a.title_words == b.title_words);
+                let is_similar = same_title || similar(&a.title_words, &b.title_words);
                 let same_pay = a.pay.is_some() && a.pay == b.pay;
                 let same_place =
                     a.city_key.is_empty() || b.city_key.is_empty() || a.city_key == b.city_key;
@@ -379,6 +380,15 @@ impl Board {
                             && same_advertiser
                             && same_place
                             && is_similar
+                            && (a.pay.is_none() || b.pay.is_none()),
+                    ),
+                    // A city says less than a recruiter or a pay, so the title has to be the same.
+                    (
+                        "city_title",
+                        is_hidden
+                            && !a.city_key.is_empty()
+                            && a.city_key == b.city_key
+                            && same_title
                             && (a.pay.is_none() || b.pay.is_none()),
                     ),
                 ] {

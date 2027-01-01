@@ -93,6 +93,24 @@ fn each_rule_finds_its_pair_and_no_other() {
             &none,
         ),
         (
+            "a recruiter copy that says neither employer nor pay",
+            direct.clone(),
+            json!({"title": title, "advertiser": "Hire Co", "city": "Vigo"}),
+            &["city_title"],
+        ),
+        (
+            "the same with a longer title",
+            direct.clone(),
+            json!({"title": format!("{title} Lead"), "advertiser": "Hire Co", "city": "Vigo"}),
+            &none,
+        ),
+        (
+            "the same without a city",
+            direct.clone(),
+            json!({"title": title, "advertiser": "Hire Co"}),
+            &none,
+        ),
+        (
             "one address with two titles",
             json!({"title": "Baker", "url": "https://example.com/careers"}),
             json!({"title": "Pilot", "url": "https://www.example.com/careers/?utm_source=x"}),

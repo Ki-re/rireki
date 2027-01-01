@@ -37,8 +37,8 @@ several users, currency conversion, full-text search.
   something was not sent.
 - **It cannot check that a CV is true**, or that the PDF sent was built from the stored source.
   Reviewers compare a tailored CV with the master; the user has the last word.
-- **Duplicate detection is a heuristic.** An ad with a hidden employer, no pay and a new title
-  will not be matched.
+- **Duplicate detection is a heuristic.** An ad with a hidden employer and no pay is not matched
+  when its title is new, or when it names no city and another recruiter. Agents also search by title.
 
 ## 5. Model
 
@@ -83,6 +83,7 @@ an inferred one counts as unknown, since a wrong guess would hide every ad that 
 | `pay_title` | Same pay (min, max, currency, period), cities not different, similar title, and an employer unknown |
 | `advertiser_pay` | Same advertiser and pay, cities not different, an employer unknown (a reworded repost) |
 | `advertiser_title` | Same advertiser, cities not different, similar title, an employer unknown, no pay to compare |
+| `city_title` | Same city, stated in both, the same title (equal word sets), an employer unknown, no pay to compare |
 
 A pair marked with `job_mark_distinct` is no longer reported. Candidates are computed when asked,
 never stored, so they cannot go stale.
@@ -367,6 +368,7 @@ Shipped in the repository under `skills/`, in `SKILL.md` form.
 
 | Skill | Does |
 |---|---|
+| `use-rireki` | How any agent records ads and applications and follows the claim flow |
 | `tailor-cv` | Selects, orders and rewords what the master and facts contain. Adds nothing. Keeps the page count |
 | `write-cover-letter` | Writes one letter for one job, in the ad's language and a tone that fits it, unless the user names one |
 | `review-application` | The reviewers below, used by the other two |

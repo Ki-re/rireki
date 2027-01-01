@@ -244,7 +244,7 @@ pub struct Candidate {
     /// The other job.
     pub job_id: JobId,
     /// The rules that matched: `same_url`, `employer_title`, `pay_title`, `advertiser_pay`,
-    /// `advertiser_title`.
+    /// `advertiser_title`, `city_title`.
     pub rules: Vec<String>,
     /// The state of the other job.
     pub status: JobStatus,
