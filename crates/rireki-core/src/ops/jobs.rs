@@ -13,7 +13,7 @@ use crate::model::{
     Basis, Candidate, Event, JobId, JobStatus, JobSummary, optional_note, required_line,
     required_note,
 };
-use crate::normalize::{address, fold};
+use crate::normalize::{address, fold, page};
 use crate::ops::applications::{ApplicationView, Which, check_limit, default_limit, read};
 use crate::ops::claims::{Purpose, clear, keep_stops};
 use crate::ops::listings::{Listing, check_job, refuse_running};
@@ -101,7 +101,7 @@ impl Op<Env> for JobFind {
             .filter(|job| {
                 wanted.as_ref().is_none_or(|wanted| {
                     board.ads(*job).any(|ad| {
-                        ad.url_key.as_ref() == Some(&wanted.key)
+                        ad.page() == Some(page(&wanted.key))
                             || (wanted.external_id.is_some()
                                 && ad.external_id == wanted.external_id
                                 && ad.source == wanted.host)
@@ -353,7 +353,7 @@ impl Op<Env> for JobUpdate {
             params![job, tx.now()],
         )?;
         let board = Board::load(tx)?;
-        keep_stops(&before, &board, None)?;
+        keep_stops(&before, &board, &[job].into(), None)?;
         Ok(JobUpdateOutput {
             job: board.summary(job),
             candidates: board.candidates(job),
@@ -509,7 +509,8 @@ impl Op<Env> for EmployerAliasSet {
         if changed {
             let detail = json!({"employer": employer, "alias": alias, "removed": input.remove});
             event(tx, "alias_set", About::default(), &detail)?;
-            keep_stops(&board, &Board::load(tx)?, None)?;
+            let after = Board::load(tx)?;
+            keep_stops(&board, &after, &board.renamed(&after), None)?;
         }
         Ok(EmployerAliasSetOutput { changed })
     }

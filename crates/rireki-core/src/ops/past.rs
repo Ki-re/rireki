@@ -112,16 +112,28 @@ fn record(tx: &Tx<'_>, listing: ListingId, past: &PastApplication) -> Result<Pas
     let (application, mut action) = match known {
         Some(id) => {
             let application = Application::find(tx, id)?;
-            if application.job != job_of(tx, listing)? {
+            if application.job == job_of(tx, listing)? {
+                (application, PastAction::Unchanged)
+            } else if application.state == ApplicationState::Abandoned {
+                // It was taken back there, so the key is free for where it belongs.
+                tx.conn().execute(
+                    "UPDATE applications SET history_key = history_key || ' ' || id WHERE id = ?1",
+                    [id],
+                )?;
+                (insert(tx, listing, past, &key, &note)?, PastAction::Added)
+            } else {
                 return Err(Error::conflict(
                     "history_key_used",
                     "this `history_key` is of an application to another job",
                 )
                 .with_detail("application_id", id)
                 .with_detail("job_id", application.job)
-                .with_hint("Use a key that is unique in its source, or leave it out."));
+                .with_hint(
+                    "Use a key that is unique in its source, or leave it out. If it was \
+                            recorded for the wrong ad, take it back there first with \
+                            `application_resolve` and `not_submitted`.",
+                ));
             }
-            (application, PastAction::Unchanged)
         }
         None => (insert(tx, listing, past, &key, &note)?, PastAction::Added),
     };
@@ -135,7 +147,7 @@ fn record(tx: &Tx<'_>, listing: ListingId, past: &PastApplication) -> Result<Pas
         )?;
         settle(tx, attempt, AttemptResult::Submitted, &evidence, None)?;
         set_state(tx, &application, ApplicationState::Submitted)?;
-        if known.is_some() {
+        if action == PastAction::Unchanged {
             action = PastAction::Updated;
         }
     }
@@ -149,7 +161,7 @@ fn record(tx: &Tx<'_>, listing: ListingId, past: &PastApplication) -> Result<Pas
         && !has_outcome
     {
         add_outcome(tx, &application, result, past.result_on, "")?;
-        if known.is_some() {
+        if action == PastAction::Unchanged {
             action = PastAction::Updated;
         }
     }

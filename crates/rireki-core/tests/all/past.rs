@@ -241,3 +241,25 @@ fn an_import_keeps_ads_with_two_ids_apart() {
     assert_eq!(output["listings_added"], 2);
     assert_eq!(output["applications_added"], 2);
 }
+
+#[test]
+fn a_past_application_of_the_wrong_ad_is_taken_back() {
+    let store = Store::new();
+    let (owl, fox) = (store.plain_ad("owl"), store.plain_ad("fox"));
+    let record = |listing: &str| {
+        json!({"listing_id": listing, "application":
+            {"state": "submitted", "evidence": "seen", "history_key": "k"}})
+    };
+    let wrong = store.ok("application_record", record(&owl.listing));
+    store.fails("application_record", record(&fox.listing), "conflict");
+    let input = json!({"job_id": owl.job});
+    let job = store.ok("job_get", input);
+    let attempt = text(&job["applications"][0]["attempts"][0]["attempt_id"]);
+    store.ok("application_resolve", not_submitted(&attempt));
+    assert_eq!(store.status(&owl.job), "open");
+    let right = store.ok("application_record", record(&fox.listing));
+    assert_eq!(right["action"], "added");
+    assert_ne!(right["application_id"], wrong["application_id"]);
+    assert_eq!(store.status(&fox.job), "submitted");
+    store.fails("application_record", record(&owl.listing), "conflict");
+}

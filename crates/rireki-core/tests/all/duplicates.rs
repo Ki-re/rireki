@@ -367,9 +367,9 @@ fn copy() -> Value {
 fn no_change_lets_a_second_application_through() {
     type Change = fn(&Store, &str) -> (&'static str, Value);
     let changes: [(&str, Change); 5] = [
-        ("a guess at the employer", |_, job| {
-            let guess = json!({"job_id": job, "employer": "Fabrikam", "basis": "inferred"});
-            ("job_update", guess)
+        ("another employer", |_, job| {
+            let other = json!({"job_id": job, "employer": "Fabrikam", "basis": "stated"});
+            ("job_update", other)
         }),
         ("another ad that names one", |_, job| {
             let ad = json!({"title": "Backend Engineer", "employer": "Hire Co", "job_id": job,
@@ -452,8 +452,9 @@ fn an_ad_seen_again_does_not_hide_a_duplicate() {
     store.send(&direct.listing);
     let mut again = copy();
     again["employer"] = "Hire Co".into();
+    again["description"] = "Bakes servers".into();
     let output = store.ok("listing_add", again);
-    assert_eq!(output["filled"], json!([]));
+    assert_eq!(output["filled"], json!(["description"]));
     assert_eq!(output["begin_refusal"], "possible_duplicate");
     let begin = json!({"listing_id": other.listing});
     store.fails("application_begin", begin, "possible_duplicate");
@@ -465,4 +466,76 @@ fn an_ad_alone_on_its_job_is_not_split_off_again() {
     let owl = store.plain_ad("owl");
     let input = json!({"listing_id": owl.listing, "basis": "stated", "note": "its own opening"});
     store.fails("listing_move", input, "invalid_input");
+}
+
+#[test]
+fn a_guess_at_the_employer_hides_no_ad() {
+    let store = Store::new();
+    let recruiter = store.ad(copy());
+    store.apply(&recruiter.listing);
+    let guess = json!({"job_id": recruiter.job, "employer": "Fabrikam", "basis": "inferred"});
+    store.ok("job_update", guess);
+    let direct = store.ad(with_url(
+        json!({"title": "Backend Engineer", "employer": "Example", "pay": pay(60000)}),
+        1,
+    ));
+    let begin = json!({"listing_id": direct.listing});
+    store.fails("application_begin", begin, "possible_duplicate");
+}
+
+#[test]
+fn a_fragment_hides_no_ad() {
+    let store = Store::new();
+    let ad = |url: &str| json!({"title": "Backend Engineer", "url": url});
+    let first = store.ad(ad("https://example.com/jobs/1"));
+    store.apply(&first.listing);
+    let again = store.ok(
+        "listing_add",
+        ad("https://example.com/jobs/1#utm_source=mail"),
+    );
+    assert_eq!(again["created"], false);
+    let part = store.ok("listing_add", ad("https://example.com/jobs/1#section-2"));
+    assert_eq!(part["begin_refusal"], "possible_duplicate");
+    let found = store.ok(
+        "job_find",
+        json!({"url": "https://example.com/jobs/1#other"}),
+    );
+    assert_eq!(found["total"], 2);
+}
+
+#[test]
+fn two_ids_are_two_ads_whatever_the_source_of_the_first() {
+    let store = Store::new();
+    let ad = |extra: Value| {
+        let mut ad = json!({"title": "Baker", "url": "https://example.com/careers"});
+        for (name, value) in extra.as_object().unwrap() {
+            ad[name] = value.clone();
+        }
+        store.ok("listing_add", ad)
+    };
+    ad(json!({"source": "newsletter"}));
+    let one = ad(json!({"external_id": "1"}));
+    let two = ad(json!({"external_id": "2"}));
+    assert_eq!(
+        (&one["created"], &two["created"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(two["candidates"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_move_says_what_it_lets_through() {
+    let store = Store::new();
+    let recruiter = store.ad(copy());
+    store.apply(&recruiter.listing);
+    let direct = store.ad(with_url(
+        json!({"title": "Backend Engineer", "employer": "Example", "pay": pay(60000)}),
+        1,
+    ));
+    let other = store.plain_ad("owl");
+    let input = json!({"listing_id": recruiter.listing, "job_id": other.job, "basis": "stated",
+        "note": "the recruiter said so"});
+    let output = store.ok("listing_move", input);
+    let pair = json!([{"job_id": recruiter.job, "other_job_id": direct.job}]);
+    assert_eq!(output["no_longer_stopped"], pair);
 }

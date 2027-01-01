@@ -15,7 +15,7 @@ use crate::model::{
     optional_note, required_line, required_note,
 };
 use crate::normalize::{address, source_key, text_key};
-use crate::ops::claims::{Purpose, clear, keep_stops, unconfirmed};
+use crate::ops::claims::{JobPair, Purpose, clear, keep_stops, unconfirmed};
 use crate::store::{About, Env, Tx, event};
 
 const MAX_DESCRIPTION: usize = 20_000;
@@ -72,6 +72,7 @@ pub struct ListingInput {
 }
 
 /// A checked ad with its keys.
+#[derive(Clone)]
 struct Clean {
     title: String,
     title_key: String,
@@ -154,11 +155,17 @@ fn same_ad(tx: &Tx<'_>, ad: &Clean) -> Result<Option<(ListingId, JobId)>> {
         .prepare_cached(
             "SELECT id, job_id FROM listings
              WHERE url_key = ?1 AND title_key = ?2 AND city_key = ?3
-               AND (external_id IS NULL OR ?4 IS NULL)
+               AND (?4 IS NULL OR (external_id IS NULL AND source = ?5))
              ORDER BY seq LIMIT 1",
         )?
         .query_row(
-            params![ad.url_key, ad.title_key, ad.city_key, ad.external_id],
+            params![
+                ad.url_key,
+                ad.title_key,
+                ad.city_key,
+                ad.external_id,
+                ad.source
+            ],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?)
@@ -191,11 +198,20 @@ pub(crate) fn save(tx: &Tx<'_>, input: &ListingInput, may_fill: bool) -> Result<
         if may_fill {
             let before = Board::load(tx)?;
             tx.conn().execute_batch("SAVEPOINT fill")?;
-            filled = fill(tx, listing, job, &ad, input)?;
-            // What is new here must not let a second application through. The ad is stored anyway.
-            if !filled.is_empty() && keep_stops(&before, &Board::load(tx)?, None).is_err() {
+            filled = fill(tx, listing, job, &ad, input.pay.as_ref(), input)?;
+            // What is new here must not let a second application through. Then only what no rule
+            // compares is taken in.
+            if !filled.is_empty()
+                && keep_stops(&before, &Board::load(tx)?, &[job].into(), None).is_err()
+            {
                 tx.conn().execute_batch("ROLLBACK TO fill")?;
-                filled.clear();
+                let rest = Clean {
+                    employer: String::new(),
+                    advertiser: String::new(),
+                    city: String::new(),
+                    ..ad.clone()
+                };
+                filled = fill(tx, listing, job, &rest, None, input)?;
             }
             tx.conn().execute_batch("RELEASE fill")?;
         }
@@ -256,8 +272,9 @@ pub(crate) fn save(tx: &Tx<'_>, input: &ListingInput, may_fill: bool) -> Result<
         ])?;
     let detail = json!({"basis": input.basis, "note": note});
     event(tx, "listing_added", about(job, listing), &detail)?;
+    // ponytail: two looks at the store for each such ad; an import of many would share one.
     if let Some(before) = before {
-        keep_stops(&before, &Board::load(tx)?, None)?;
+        keep_stops(&before, &Board::load(tx)?, &[job].into(), None)?;
     }
     Ok(Saved {
         listing,
@@ -281,6 +298,7 @@ fn fill(
     listing: ListingId,
     job: JobId,
     ad: &Clean,
+    pay: Option<&Pay>,
     input: &ListingInput,
 ) -> Result<Vec<String>> {
     let mut filled = Vec::new();
@@ -328,7 +346,7 @@ fn fill(
         );
         set(field, &sql, &[value])?;
     }
-    if let Some(pay) = &input.pay {
+    if let Some(pay) = pay {
         set(
             "pay",
             "UPDATE listings SET pay_min = ?2, pay_max = ?3, pay_currency = ?4, pay_period = ?5
@@ -386,8 +404,9 @@ pub struct ListingAddOutput {
     pub listing_id: ListingId,
     /// False when the same ad was there already.
     pub created: bool,
-    /// The fields of the stored ad that were empty and have a value now. None when filling them in
-    /// would hide that the job may be one that was applied to.
+    /// The fields of the stored ad that were empty and have a value now. Employer,
+    /// advertiser, city and pay are left out when they would hide that the job may be one that was
+    /// applied to.
     pub filled: Vec<String>,
     /// The job it is for.
     pub job: JobSummary,
@@ -567,6 +586,9 @@ pub struct ListingMoveOutput {
     pub from: JobSummary,
     /// The job it is for now.
     pub to: JobSummary,
+    /// Jobs that an application stopped before this move and not any more. If one of them may be
+    /// the same opening after all, undo the move.
+    pub no_longer_stopped: Vec<JobPair>,
 }
 
 impl Op<Env> for ListingMove {
@@ -621,10 +643,11 @@ impl Op<Env> for ListingMove {
         }
         let before = board;
         let board = Board::load(tx)?;
-        keep_stops(&before, &board, Some(listing))?;
+        let no_longer_stopped = keep_stops(&before, &board, &[from, to].into(), Some(listing))?;
         Ok(ListingMoveOutput {
             from: board.summary(from),
             to: board.summary(to),
+            no_longer_stopped,
         })
     }
 }

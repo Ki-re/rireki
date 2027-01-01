@@ -63,20 +63,22 @@ event log keeps both.
 
 ## 6. Identity and duplicates
 
-**Same ad** (one listing, returned instead of added): same `source` and `external_id`; or, when
-either has no external id, same URL key with the same title key and city. **Two different
+**Same ad** (one listing, returned instead of added): same `source` and `external_id`; or
+same URL key with the same title key and city, when the new one has no external id, or the stored
+one has none and is from the same source. **Two different
 external ids are always two listings.** The URL key is host without `www.`, path, a fragment that
-may name an ad (`#/jobs/7`, not `#apply`), and the query without known tracking parameters (`utm_*`, `trk`, `refId`, `trackingId`); anything
+may name an ad (not `#apply`), and the query without known tracking parameters (`utm_*`, `trk`, `refId`, `trackingId`); anything
 else, `ref` included, may identify an ad and is kept. For LinkedIn the external id is taken from
 `/jobs/view/<id>` or `currentJobId`. When in doubt both listings are kept and reported.
 
 **Possibly the same job** (flagged, never merged). Titles are compared as word sets after
 removing bracketed text and markers such as `m/f/d` or `remote`: similar means one set contains
-the other, or at least 75 % overlap. "Employer unknown" below means on one side or both.
+the other, or at least 75 % overlap. "Employer unknown" below means on one side or both;
+an inferred one counts as unknown, since a wrong guess would hide every ad that comes later.
 
 | Rule | Condition |
 |---|---|
-| `same_url` | Same URL key, not the same ad |
+| `same_url` | Same page, not the same ad. A fragment counts only as a route, as in `#/jobs/7` |
 | `employer_title` | Same employer (stated or inferred, aliases included) and similar title |
 | `pay_title` | Same pay (min, max, currency, period), cities not different, similar title, and an employer unknown |
 | `advertiser_pay` | Same advertiser and pay, cities not different, an employer unknown (a reworded repost) |
@@ -148,7 +150,8 @@ whether it went out, with date, evidence and result if known.
   `submitted` one allows applying again only as in step 1. None changes another application, with one exception: a `claimed` one on that
   job is abandoned in the same write. A running send stays as it is.
 - It has an attempt without a payload, so `application_resolve` works on it. `not_submitted` makes
-  it `abandoned`, since there is no claim to return to.
+  it `abandoned`, since there is no claim to return to. The user can so take back even a
+  `submitted` one that was recorded for the wrong ad, and its key is free again.
 - It carries a `history_key` from its source, which is refused for another job (default: listing identity and date). Seen again with
   the same or weaker evidence, it is skipped. Seen again as `submitted`, an `unconfirmed` or
   `abandoned` record becomes `submitted`.
@@ -197,7 +200,8 @@ is refused while either job has a running send; resolve it first.
 refused when an application would stop fewer ads after it than before, because a wrong guess at the
 employer would otherwise let a second application through. The refusal names the pairs to mark
 first. An ad that is moved may leave, and takes its applications along, unless one of them is a
-running send. An ad seen again is stored without what would lift a block.
+running send; the answer names the jobs that are no longer stopped. An ad seen again is stored
+without what would lift a block. An ad added with a `job_id` shares the marks of that job.
 
 **While a send runs.** A past `unconfirmed` record has
 nothing that can still click, so it does not freeze links: it blocks claims, and a wrong link on

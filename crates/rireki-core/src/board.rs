@@ -9,7 +9,7 @@ use crate::model::{
     ApplicationBrief, ApplicationId, ApplicationState, Basis, Candidate, Day, JobId, JobStatus,
     JobSummary, ListingBrief, ListingId, Origin, Outcome, Pay,
 };
-use crate::normalize::{employer_key, fold, similar, title_words};
+use crate::normalize::{employer_key, fold, page, similar, title_words};
 use crate::store::Tx;
 
 /// An ad without its description.
@@ -308,16 +308,23 @@ impl Board {
             .collect()
     }
 
-    /// Each application with every ad through which it stops another one.
-    pub fn stops(&self) -> BTreeMap<(ApplicationId, ListingId), (&Sent, JobId)> {
+    /// Each application with every ad through which it stops another one, where one of these jobs
+    /// has the application or the ad.
+    pub fn stops(
+        &self,
+        jobs: &BTreeSet<JobId>,
+    ) -> BTreeMap<(ApplicationId, ListingId), (&Sent, JobId)> {
         let mut stops = BTreeMap::new();
-        for (&job, entry) in self.jobs.iter().filter(|(_, job)| !job.sent.is_empty()) {
+        for &job in jobs {
             let candidates = self.candidates(job);
-            let others = candidates.iter().map(|candidate| candidate.job_id);
-            for other in std::iter::once(job).chain(others) {
-                for ad in self.ads(other) {
-                    for sent in &entry.sent {
-                        stops.insert((sent.id, ad.id), (sent, other));
+            // The rules say the same of two jobs in either order.
+            let both_ways = candidates
+                .iter()
+                .flat_map(|other| [(job, other.job_id), (other.job_id, job)]);
+            for (applied, stopped) in std::iter::once((job, job)).chain(both_ways) {
+                for sent in self.sent(applied) {
+                    for ad in self.ads(stopped) {
+                        stops.insert((sent.id, ad.id), (sent, stopped));
                     }
                 }
             }
@@ -325,9 +332,25 @@ impl Board {
         stops
     }
 
+    /// The jobs whose employer goes by other names there.
+    pub fn renamed(&self, other: &Self) -> BTreeSet<JobId> {
+        let is_renamed = |job: &JobId| self.employers(*job) != other.employers(*job);
+        self.jobs.keys().copied().filter(is_renamed).collect()
+    }
+
+    /// Whether an ad or a source says who hires. A guess does not count: a wrong one would hide
+    /// every ad that comes later.
+    fn is_employer_stated(&self, job: JobId) -> bool {
+        let concluded = self.jobs.get(&job).and_then(|job| job.employer.as_ref());
+        concluded.is_some_and(|(_, basis)| *basis == Basis::Stated)
+            || self
+                .ads(job)
+                .any(|ad| !employer_key(&ad.employer).is_empty())
+    }
+
     fn rules(&self, job: JobId, own: &BTreeSet<String>, other: JobId) -> BTreeSet<&'static str> {
         let theirs = self.employers(other);
-        let is_hidden = own.is_empty() || theirs.is_empty();
+        let is_hidden = !self.is_employer_stated(job) || !self.is_employer_stated(other);
         let is_same_employer = !own.is_disjoint(&theirs);
         let mut rules = BTreeSet::new();
         for a in self.ads(job) {
@@ -340,7 +363,7 @@ impl Board {
                 let same_advertiser =
                     !a.advertiser_key.is_empty() && a.advertiser_key == b.advertiser_key;
                 for (rule, is_met) in [
-                    ("same_url", a.url_key.is_some() && a.url_key == b.url_key),
+                    ("same_url", a.page().is_some() && a.page() == b.page()),
                     ("employer_title", is_same_employer && is_similar),
                     (
                         "pay_title",
@@ -424,6 +447,11 @@ impl Board {
 }
 
 impl Ad {
+    /// The page it is on.
+    pub fn page(&self) -> Option<&str> {
+        self.url_key.as_deref().map(page)
+    }
+
     /// The ad in a list.
     pub fn brief(&self) -> ListingBrief {
         ListingBrief {

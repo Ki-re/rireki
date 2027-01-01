@@ -241,3 +241,27 @@ fn a_template_with_requested_changes_is_reported() {
     let output = store.ok("application_prepare", input);
     assert_eq!(output["warnings"][0]["warning"], "changes_requested");
 }
+
+#[test]
+fn a_letter_of_a_job_whose_ads_parted_goes_nowhere() {
+    let store = Store::new();
+    let (owl, fox, elk) = (
+        store.plain_ad("owl"),
+        store.plain_ad("fox"),
+        store.plain_ad("elk"),
+    );
+    let to = |listing: &str, job: &str| {
+        let input = json!({"listing_id": listing, "job_id": job, "basis": "stated", "note": "x"});
+        store.ok("listing_move", input);
+    };
+    to(&fox.listing, &owl.job);
+    let input = json!({"kind": "cover_letter", "job_id": owl.job, "format": "text",
+        "source": "Dear owls"});
+    let letter = text(&store.ok("document_add", input)["document"]["document_id"]);
+    to(&fox.listing, &fox.job);
+    to(&owl.listing, &elk.job);
+    let application = store.begin(&fox.listing);
+    let input = json!({"application_id": application,
+        "payload": {"cover_letter": {"document_id": letter}}});
+    store.fails("application_prepare", input, "invalid_input");
+}

@@ -120,20 +120,38 @@ pub(crate) fn clear(board: &Board, job: JobId, purpose: Purpose<'_>) -> Result<V
     Ok(passed)
 }
 
+/// Two jobs, the first with an application.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JobPair {
+    /// The job with the application.
+    pub job_id: JobId,
+    /// The other one.
+    pub other_job_id: JobId,
+}
+
 /// Fails when a change of ads, employers or names made an application stop fewer ads than before.
 /// Only `job_mark_distinct` does that, with a reason. An ad that is `moved` may leave, and take its
-/// applications along, unless one of them may still be sent.
-pub(crate) fn keep_stops(before: &Board, after: &Board, moved: Option<ListingId>) -> Result<()> {
-    let kept = after.stops();
+/// applications along, unless one of them may still be sent; what that lets through is returned.
+/// The change touched only these `jobs`.
+pub(crate) fn keep_stops(
+    before: &Board,
+    after: &Board,
+    jobs: &BTreeSet<JobId>,
+    moved: Option<ListingId>,
+) -> Result<Vec<JobPair>> {
+    let kept = after.stops(jobs);
     let mut running = Vec::new();
     let mut pairs = BTreeSet::new();
-    for ((application, ad), (sent, job)) in before.stops() {
+    let mut freed = BTreeSet::new();
+    for ((application, ad), (sent, job)) in before.stops(jobs) {
         if kept.contains_key(&(application, ad)) {
             continue;
         }
         if sent.is_running() {
             running.push(sent.brief.clone());
-        } else if moved != Some(ad) && moved != Some(sent.listing) {
+        } else if moved == Some(ad) || moved == Some(sent.listing) {
+            freed.insert((sent.job, job));
+        } else {
             pairs.insert((sent.job, job));
         }
     }
@@ -141,13 +159,19 @@ pub(crate) fn keep_stops(before: &Board, after: &Board, moved: Option<ListingId>
         running.dedup_by_key(|brief| brief.application_id);
         return Err(unconfirmed(&running));
     }
+    let list = |pairs: BTreeSet<(JobId, JobId)>| -> Vec<JobPair> {
+        let pair = |(job_id, other_job_id)| JobPair {
+            job_id,
+            other_job_id,
+        };
+        pairs.into_iter().map(pair).collect()
+    };
     if pairs.is_empty() {
-        return Ok(());
+        // Within one job there is nothing to compare.
+        freed.retain(|(job, other)| job != other);
+        return Ok(list(freed));
     }
-    let pairs: Vec<_> = pairs
-        .into_iter()
-        .map(|(job, other)| json!({"job_id": job, "other_job_id": other}))
-        .collect();
+    let pairs = list(pairs);
     Err(Error::new(
         code::POSSIBLE_DUPLICATE,
         "after this change, an application would no longer stop one to a job that may be the same",

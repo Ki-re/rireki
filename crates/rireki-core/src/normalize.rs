@@ -8,6 +8,17 @@ use dodai::{Error, Result};
 const MAX_URL: usize = 2_000;
 /// Query parameters that say where a visitor came from, not which ad it is.
 const TRACKING: [&str; 3] = ["trk", "refid", "trackingid"];
+/// Fragments that name a part of the page and not an ad.
+const PLACES: [&str; 7] = [
+    "",
+    "apply",
+    "top",
+    "main",
+    "content",
+    "details",
+    "description",
+];
+
 /// Legal forms at the end of a company name.
 const LEGAL_FORMS: [&str; 24] = [
     "gmbh", "mbh", "ag", "kg", "se", "co", "inc", "llc", "ltd", "limited", "plc", "corp", "sl",
@@ -187,6 +198,31 @@ pub fn address(field: &str, url: &str) -> Result<Address> {
             external_id: Some(id),
         });
     }
+    let mut key = format!("{host}{path}{}", without_tracking(query));
+    // What follows `:~:` tells the browser which words to mark.
+    let fragment = fragment.split(":~:").next().unwrap_or_default();
+    let (place, query) = match fragment.split_once('?') {
+        Some(parts) => parts,
+        None if fragment.contains('=') && !is_route(fragment) => ("", fragment),
+        None => (fragment, ""),
+    };
+    let place = place.trim_end_matches('/');
+    let query = without_tracking(query);
+    let is_place = PLACES.contains(&place.to_ascii_lowercase().as_str());
+    if !(is_place && query.is_empty()) {
+        key.push('#');
+        key.push_str(place);
+        key.push_str(&query);
+    }
+    Ok(Address {
+        key,
+        host,
+        external_id: None,
+    })
+}
+
+/// The query with its `?`, without what says only where a visitor came from.
+fn without_tracking(query: &str) -> String {
     let kept: Vec<_> = query
         .split('&')
         .filter(|pair| {
@@ -195,21 +231,25 @@ pub fn address(field: &str, url: &str) -> Result<Address> {
             !(name.is_empty() || name.starts_with("utm_") || TRACKING.contains(&name.as_str()))
         })
         .collect();
-    let mut key = format!("{host}{path}");
-    if !kept.is_empty() {
-        key.push('?');
-        key.push_str(&kept.join("&"));
+    if kept.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", kept.join("&"))
     }
-    // Some sites name the ad there, as in `#/jobs/7`; `#apply` is only a place in the page.
-    if !fragment.starts_with(":~:") && fragment.contains(|c| matches!(c, '/' | '=' | '0'..='9')) {
-        key.push('#');
-        key.push_str(fragment);
+}
+
+/// Whether a fragment leads to a page of its own, as in `#/jobs/7` or `#!/jobs/7`.
+fn is_route(fragment: &str) -> bool {
+    fragment.starts_with(['/', '!'])
+}
+
+/// The page of a URL key. Two ads can be on one, told apart by a fragment that may also say
+/// nothing, so they are compared and not taken for one.
+pub fn page(key: &str) -> &str {
+    match key.split_once('#') {
+        Some((page, fragment)) if !is_route(fragment) => page,
+        _ => key,
     }
-    Ok(Address {
-        key,
-        host,
-        external_id: None,
-    })
 }
 
 /// The number in `/jobs/view/<id>`, `/jobs/view/<words>-<id>` or `currentJobId=<id>`.
@@ -271,6 +311,8 @@ mod tests {
             "https://www.example.com/jobs/1",
             "http://example.com/jobs/1/",
             "https://EXAMPLE.com/jobs/1?utm_source=mail&trk=x&refId=1&trackingId=2#apply",
+            "https://example.com/jobs/1#utm_source=mail",
+            "https://example.com/jobs/1#apply:~:text=Baker",
         ] {
             assert_eq!(key(url), "example.com/jobs/1", "{url}");
         }
@@ -278,6 +320,16 @@ mod tests {
             key("https://example.com/j?ref=7&id=2"),
             "example.com/j?ref=7&id=2"
         );
+        for url in ["/jobs/7/", "/jobs/7?utm_source=m"] {
+            let url = format!("https://example.com/#{url}");
+            assert_eq!(key(&url), "example.com#/jobs/7", "{url}");
+        }
+        // One page for two ads, or for one: that is for somebody to compare.
+        let (a, b) = (
+            key("https://example.com/#back"),
+            key("https://example.com/#part-2"),
+        );
+        assert!(a != b && page(&a) == page(&b) && page(&a) == "example.com");
         assert_ne!(
             key("https://example.com/#/jobs/1"),
             key("https://example.com/#/jobs/2")

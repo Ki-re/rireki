@@ -504,7 +504,8 @@ impl Op<Env> for ApplicationResolve {
     const NAME: &'static str = "application_resolve";
     const DESCRIPTION: &'static str = "Say whether a send went out, after looking at the site or \
         the user's mail. `submitted` needs evidence. `not_submitted` also needs the user's words: \
-        another session may still be about to submit. When you do not know, do not call it.";
+        another session may still be about to submit. It also takes back a past application that \
+        was recorded for the wrong ad. When you do not know, do not call it.";
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Optional,
     };
@@ -540,8 +541,12 @@ impl Op<Env> for ApplicationResolve {
                 changed: false,
             });
         }
-        // Proof that it was sent always counts; that it was not, only while nobody knows.
-        if input.result == AttemptResult::NotSubmitted && known.is_some() {
+        // Proof that it was sent always counts; that it was not, only while nobody knows. A past
+        // one can have been recorded for the wrong ad, which the user may take back.
+        if input.result == AttemptResult::NotSubmitted
+            && known.is_some()
+            && application.origin != Origin::Past
+        {
             return Err(
                 Error::new(code::WRONG_STATE, "this attempt is known to have been sent")
                     .with_detail("application_id", application.id),

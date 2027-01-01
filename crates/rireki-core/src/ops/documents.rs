@@ -166,11 +166,14 @@ pub(crate) fn document_for(
     let Some(made_for) = document.job_id.filter(|made_for| *made_for != job) else {
         return Ok(());
     };
-    // A job without ads was joined with another one. What was written for it holds there.
+    // A job without ads was joined with another one. What was written for it holds
+    // there, if all its ads went there; else nobody knows for which one it was.
     let is_joined: bool = tx.conn().query_row(
         "SELECT NOT EXISTS (SELECT 1 FROM listings WHERE job_id = ?1)
            AND EXISTS (SELECT 1 FROM events e JOIN listings l ON l.id = e.listing_id
-                       WHERE e.job_id = ?1 AND l.job_id = ?2)",
+                       WHERE e.job_id = ?1 AND l.job_id = ?2)
+           AND NOT EXISTS (SELECT 1 FROM events e JOIN listings l ON l.id = e.listing_id
+                           WHERE e.job_id = ?1 AND l.job_id <> ?2)",
         params![made_for, job],
         |row| row.get(0),
     )?;
