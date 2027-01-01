@@ -249,6 +249,9 @@ pub struct DocumentAddInput {
 pub struct DocumentAddOutput {
     /// The stored version.
     pub document: Document,
+    /// With `base_id`: the slots that were not given and still hold the master's text. In a letter
+    /// that can be the name of another company.
+    pub kept_slots: Vec<String>,
 }
 
 /// What makes up a new version.
@@ -400,8 +403,20 @@ impl Op<Env> for DocumentAdd {
         };
         let detail = json!({"document_id": id, "kind": input.kind, "version": version});
         event(tx, "document_added", about, &detail)?;
+        let kept_slots = match input.base_id {
+            None => Vec::new(),
+            Some(_) => Template::parse(&source)?
+                .slots()
+                .into_iter()
+                .map(|(name, _)| name.to_owned())
+                .filter(|name| !input.slots.contains_key(name))
+                .collect(),
+        };
         let (document, _) = find(tx, id)?;
-        Ok(DocumentAddOutput { document })
+        Ok(DocumentAddOutput {
+            document,
+            kept_slots,
+        })
     }
 }
 

@@ -53,12 +53,18 @@ fn json_input(args: &OpArgs) -> Result<Map<String, Value>> {
     };
     // Some editors and shells start UTF-8 text with a byte order mark.
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    serde_json::from_str(text).map_err(|error| {
-        Error::invalid_input("json", format!("the input is not a JSON object: {error}")).with_hint(
+    let invalid = |reason: String| {
+        Error::invalid_input("json", format!("the input is not a JSON object{reason}")).with_hint(
             "Some shells strip the quotes from an argument. Send the JSON on stdin with \
              `--json -`, or from a file with `--json-file`.",
         )
-    })
+    };
+    // Read as any value: asked for an object, serde would repeat a text that it got instead.
+    match serde_json::from_str(text) {
+        Ok(Value::Object(input)) => Ok(input),
+        Ok(_) => Err(invalid(String::new())),
+        Err(error) => Err(invalid(format!(": {error}"))),
+    }
 }
 
 /// The text itself where the schema accepts a string, else the JSON value it spells.

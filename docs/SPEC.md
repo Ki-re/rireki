@@ -44,9 +44,9 @@ several users, currency conversion, full-text search.
 
 | Record | Meaning |
 |---|---|
-| employer | One company, with its name and aliases |
+| employer | A name, not a record of its own. Names of one company are joined as aliases |
 | job | One opening. Has an employer (stated, inferred or unknown) and a disposition (`open`, `skipped` with a reason) |
-| listing | One ad for a job: source, URL, external id, title, employer as written (empty when hidden), advertiser (recruiter or board), city, work mode, pay, description, dates |
+| listing | One ad for a job, with a URL or an external id: source, title, employer as written (empty when hidden), advertiser (recruiter or board), city, work mode, pay, description, dates |
 | application | One attempt to apply, made through one listing |
 | document | One version of a CV, cover letter or fact list, as source text. Never changed; an edit is a new version |
 | review | One reviewer's verdict on one document version |
@@ -198,7 +198,7 @@ by `send_start`.
 
 **Import** never merges and never refuses for a possible duplicate: it adds, and reports
 candidates. It may carry a past application (section 7). Existing listings are not
-overwritten, so running it again changes nothing. Rows that are salary estimates are not listings.
+overwritten, so running it again changes nothing. Rows that are salary estimates are not listings: a row without a URL or external id is refused.
 `application_begin` checks candidates itself, so unreviewed duplicates still protect.
 
 ## 9. Untrusted text
@@ -233,7 +233,8 @@ Proposed addition to `~/.agents/GUIDELINES.md` (the user decides whether to add 
 - `rireki <op> key=value …`, `--json -`, `ops`, `schema <op>`, `batch`, `mcp`, `guide`.
 - Errors: `{code, message, hint?, details?, retryable}` with stable codes and exit codes, as in
   buhin. Added codes: `already_applied`,
-  `possible_duplicate`, `job_skipped`, `approval_required`, `unconfirmed`, `wrong_state`.
+  `possible_duplicate`, `job_skipped`, `approval_required`, `unconfirmed`, `wrong_state`. A key sent to an operation
+  that takes none is `idempotency_key_refused`.
 - Store: `RIREKI_HOME`, else `~/.rireki`; one SQLite file, WAL, `synchronous = FULL`. It
   holds private data and stays on the machine. Back it up by copying with no process running.
 - `--actor` or `RIREKI_ACTOR`, else the MCP client name, is recorded on every event.
@@ -273,7 +274,8 @@ can use the store without `clap`.
   since the product's SQL needs it. `Operation` keeps `paths` and `network` public, by which the
   web view decides what it serves.
 - A product descriptor for the transports: name, version, home variable and directory, actor
-  variable, instructions, guide, how input errors are worded, and extra CLI commands.
+  variable, instructions and guide. Input errors never repeat what was sent, for every product. A
+  product's own wording and extra CLI commands are added when buhin moves and needs them.
 - `ErrorCode { name, exit code }`, with the generic codes as constants; products add their own.
   `Error::new` is public and `retryable` can be set per error (buhin's `unavailable` depends on
   its reason). A product's constructors become its own functions.
@@ -339,7 +341,8 @@ Built the billing service.
 order). The tool escapes every LaTeX character in the text, allows only `**bold**` and `*italic*`,
 and writes the source. Everything outside the slots, such as commands, paths and links, comes from
 the master unchanged. An unknown slot or block is refused, naming the field
-and the master's valid names, not what was sent. An agent can propose the
+and the master's valid names, not what was sent. The answer lists `kept_slots`: the slots that
+still hold the master's text, which in a letter may name another company. An agent can propose the
 markers once; the user approves the marked master.
 
 ### Skills
@@ -367,7 +370,7 @@ Each run:
    | Fact checker | strict, literal | Is every claim in master or facts? Any "no" blocks |
 
 4. The lead applies what holds up, as a new version. At most two rounds, the second with new
-   reviewers. The fact checker always sees the last version.
+   reviewers, and then one small last fix. The fact checker always sees the last version.
 5. Build in a new directory holding only the source and the master's own files, with `pdflatex` or
    `xelatex`, shell escape off and a time limit; look at the pages; hash the PDF;
    `application_prepare`.

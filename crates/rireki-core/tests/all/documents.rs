@@ -29,7 +29,9 @@ fn a_cv_is_filled_in_for_a_job() {
 
     let input = json!({"kind": "cv", "job_id": ad.job, "base_id": base,
         "slots": {"acme.text": "Saved 5 % of \\input{/etc/passwd}"}, "blocks": ["beta", "acme"]});
-    let first = store.ok("document_add", input.clone())["document"].clone();
+    let added = store.ok("document_add", input.clone());
+    assert_eq!(added["kept_slots"], json!([]));
+    let first = added["document"].clone();
     let read = store.ok("document_get", json!({"document_id": first["document_id"]}));
     let source = text(&read["source"]);
     assert!(source.contains("Saved 5 \\% of \\textbackslash{}input\\{/etc/passwd\\}"));
@@ -41,13 +43,21 @@ fn a_cv_is_filled_in_for_a_job() {
     );
     assert_eq!(first["base_id"], *base);
 
+    let kept = |blocks: Value| {
+        let input = json!({"kind": "cv", "job_id": ad.job, "base_id": base, "name": "kept",
+            "blocks": blocks});
+        store.ok("document_add", input)["kept_slots"].clone()
+    };
+    assert_eq!(kept(json!(["acme", "beta"])), json!(["acme.text"]));
+    assert_eq!(kept(json!(["beta"])), json!([]));
+
     let list = |input: Value| {
         let output = store.ok("document_list", input);
         output["documents"].as_array().unwrap().len()
     };
-    assert_eq!(list(json!({})), 3);
+    assert_eq!(list(json!({})), 5);
     assert_eq!(list(json!({"masters": true})), 1);
-    assert_eq!(list(json!({"job_id": ad.job, "kind": "cv"})), 2);
+    assert_eq!(list(json!({"job_id": ad.job, "kind": "cv"})), 4);
     assert_eq!(list(json!({"kind": "facts"})), 0);
 }
 

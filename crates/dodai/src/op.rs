@@ -442,7 +442,12 @@ fn parse_input<T: DeserializeOwned + JsonSchema>(fields: Map<String, Value>) -> 
         } else {
             path.join(".")
         };
+        // Without fields, serde names nothing it expected, and the last `, expected ` can be in
+        // the name that was sent.
+        let takes_none =
+            message.starts_with("unknown field") && message.ends_with(", there are no fields");
         let what = match (missing, message.rsplit_once(", expected ")) {
+            _ if takes_none => "takes no fields".to_owned(),
             (Some(_), _) => "is missing".to_owned(),
             (_, Some((got, expected))) if got.starts_with("unknown field") => {
                 format!("is not a known field; expected {expected}")
@@ -451,7 +456,6 @@ fn parse_input<T: DeserializeOwned + JsonSchema>(fields: Map<String, Value>) -> 
                 format!("is not a known value; expected {expected}")
             }
             (_, Some((_, expected))) => format!("is not valid; expected {expected}"),
-            (_, None) if message.starts_with("unknown field") => "takes no fields".to_owned(),
             // The types of the product say what they accept.
             (_, None) => format!("is not valid: {message}"),
         };
