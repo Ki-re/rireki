@@ -47,8 +47,8 @@ Tell the user the gaps: what the ad asks for and the sources do not show. If the
 have it, show the exact sentence you would record and store it once they confirm: `document_add`
 with `kind: facts`, `format: text`, the same `name`, `confirmed_by`, `quote` and no `job_id`. Send
 the **whole** list plus the new line, because a version replaces the one before it.
-If fewer than three points hold, or a stated must-have is missing, say so and ask whether it is still
-worth applying, before any draft.
+If fewer than three points hold, or most must-haves are missing, first say so, ask only whether it is
+still worth applying, and wait.
 
 For the two or three lines of the CV that answer the points best, ask in the same message what the
 problem was and what the user did about it, unless the sources say it. Each answer can be skipped. Store it the same way.

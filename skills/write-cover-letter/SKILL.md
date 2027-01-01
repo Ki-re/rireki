@@ -36,8 +36,9 @@ that answers it. Prefer what the job is mostly about over what is easy to match.
 
 Tell the user the **gaps**: what the ad requires and the sources do not show. Leave minor ones out
 of the letter. For a stated must-have, offer one plain sentence that says so and names related
-experience from the sources, without apology or "I am a fast learner"; the user decides. If most must-haves are missing,
-say so and ask whether it is still worth applying, before any draft.
+experience from the sources, without apology or "I am a fast learner"; the user decides. One sentence covers them
+all. If most must-haves are missing, first say so, ask only whether it is still worth applying, and
+wait.
 
 Compare every duration in the sources with their dates. If "five years" no longer fits, ask the user,
 and take it out of what the drafter gets if they do not know. The fact checker will not notice.

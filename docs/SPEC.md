@@ -151,7 +151,8 @@ whether it went out, with date, evidence and result if known.
   job is abandoned in the same write. A running send stays as it is.
 - It has an attempt without a payload, so `application_resolve` works on it. `not_submitted` makes
   it `abandoned`, since there is no claim to return to. The user can so take back even a
-  `submitted` one that was recorded for the wrong ad, and its key is free again.
+  `submitted` one that was recorded for the wrong ad, and its key is free again. Importing the
+  same row again restores the record.
 - It carries a `history_key` from its source, which is refused for another job (default: listing identity and date). Seen again with
   the same or weaker evidence, it is skipped. Seen again as `submitted`, an `unconfirmed` or
   `abandoned` record becomes `submitted`.
@@ -200,7 +201,8 @@ is refused while either job has a running send; resolve it first.
 refused when an application would stop fewer ads after it than before, because a wrong guess at the
 employer would otherwise let a second application through. The refusal names the pairs to mark
 first. An ad that is moved may leave, and takes its applications along, unless one of them is a
-running send; the answer names the jobs that are no longer stopped. An ad seen again is stored
+running send; the answer names the jobs that are no longer stopped (`no_longer_stopped`). An ad
+that is alone on its job cannot be split off. An ad seen again is stored
 without what would lift a block. An ad added with a `job_id` shares the marks of that job.
 
 **While a send runs.** A past `unconfirmed` record has
@@ -355,7 +357,8 @@ puts the text in a group and writes the source. This holds for running text: a m
 slot in a file name, a link or an option. Everything outside the slots, such as commands, paths and links, comes from
 the master unchanged. An unknown slot or block is refused, naming the field
 and the master's valid names, not what was sent. The answer lists `kept_slots`: the slots that
-still hold the master's text, which in a letter may name another company. An agent can propose the
+still hold the master's text, which in a letter may name another company. `document_get` returns the
+plain texts a version was filled with as `given_slots`, to make the next one from. An agent can propose the
 markers once; the user approves the marked master.
 
 ### Skills
@@ -382,8 +385,10 @@ Each run:
    | Editor | plain, warm | Does it sound like a person? Cliches, AI phrasing, length |
    | Fact checker | strict, literal | Is every claim in master or facts? Any "no" blocks |
 
-4. The lead applies what holds up, as a new version. At most two rounds, the second with new
-   reviewers, and then one small last fix. The fact checker always sees the last version.
+4. The lead applies what holds up and asks the user what only they can answer, as a new version.
+   One that only deletes, rewords or reorders goes to a new fact checker alone; anything more gets
+   a second round with new reviewers. There is no third. The fact checker always sees the last
+   version.
 5. Build in a new directory holding only the source and the master's own files, with `pdflatex` or
    `xelatex`, shell escape off and a time limit; look at the pages; hash the PDF;
    `application_prepare`.
