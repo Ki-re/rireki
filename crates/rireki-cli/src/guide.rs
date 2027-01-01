@@ -19,6 +19,7 @@ and a new approval.
 Never submit again to find out.
 - Record an application the user made by hand with `application_record`, and answers with \
 `application_outcome`.
+- `attention_list` shows what is open, closes soon or has had no news for long.
 - CVs and letters are stored with `document_add`. Claim nothing that the user's master and facts \
 do not say.
 - Some writes require an `idempotency_key`: a new unique one for each new request, the same one \
@@ -54,6 +55,18 @@ An application, step by step
 When a step is refused, its hint says what to do. Nothing expires: a claim that an ended session \
 left is released with application_release, and an unconfirmed send is settled only by looking. \
 To settle it as not_submitted, the user has to confirm that no other session is still sending.
+
+What to do next
+
+attention_list shows unfinished applications, jobs whose ad closes soon and applications without \
+news for long. It is no permission to apply or to write to anyone.
+
+Copies
+
+store_backup path=<new file> writes a complete copy, also while others use the store. To restore \
+one, end every session, move rireki.db, rireki.db-wal and rireki.db-shm out of the directory of \
+the store and copy the backup there as rireki.db. What was sent after the backup is then unknown. \
+job_export path=<new file> writes a CSV table for a spreadsheet.
 
 Command line
 

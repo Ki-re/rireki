@@ -42,6 +42,8 @@ pub struct Sent {
     pub origin: Origin,
     pub state: ApplicationState,
     pub brief: ApplicationBrief,
+    /// The day it was sent, when it was sent and the day is known.
+    pub sent_on: Option<Day>,
 }
 
 impl Sent {
@@ -181,10 +183,8 @@ impl Board {
             let (id, job, state) = (row.get(0)?, row.get(1)?, row.get(3)?);
             let created: Timestamp = row.get(6)?;
             let started: Option<Timestamp> = row.get(7)?;
-            let day = match row.get::<_, Option<Day>>(5)? {
-                Some(day) => day,
-                None => Day::of(started.unwrap_or(created)),
-            };
+            let known: Option<Day> = row.get(5)?;
+            let known = known.or(started.map(Day::of));
             let Json(attempts) = row.get(9)?;
             let sent = Sent {
                 id,
@@ -196,10 +196,11 @@ impl Board {
                     application_id: id,
                     state,
                     result: row.get(8)?,
-                    date: day,
+                    date: known.unwrap_or(Day::of(created)),
                     actor: row.get(4)?,
                     unconfirmed_attempt_ids: attempts,
                 },
+                sent_on: known.filter(|_| state == ApplicationState::Submitted),
             };
             if let Some(job) = self.jobs.get_mut(&job) {
                 job.sent.push(sent);

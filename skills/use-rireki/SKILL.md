@@ -33,6 +33,10 @@ Call `application_list`. Without a `state` it returns what is unfinished:
 | `claimed` | Someone began and did not send. Go on only if it is yours or the user says so. Otherwise leave it, or `application_release` with a reason once the user confirms it was left behind |
 | `unconfirmed` | It may have gone out. Look at the site and the user's mail, then `application_resolve`. If you can look at neither, leave it and ask the user |
 
+When the user asks what is open or what to do next, call `attention_list`. It adds the jobs whose ad
+closes soon and the applications without news for long. It is a list, not an order: apply or write
+to an employer only when the user says so.
+
 ## Record an ad
 
 Record every ad you find, also those the user will not want.
@@ -107,4 +111,6 @@ distinct to get past one; do it only because it is true.
 - Repeat a failed call unchanged only when `retryable` is true.
 - On the command line, send JSON on stdin. Shells change quotes in arguments.
 - Say who you are with `--actor` or `RIREKI_ACTOR`, so that the user can tell sessions apart.
+- The user wants a copy: `store_backup` for a backup, `job_export` for a table in a spreadsheet. Put
+  it where they say; the path is absolute and the file must be new.
 - The store holds private data. Do not copy it into a repository, an issue or a public place.

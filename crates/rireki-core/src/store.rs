@@ -24,7 +24,8 @@ const SCHEMA: Schema = Schema {
     migrations: &MIGRATIONS,
 };
 
-/// What the operations need besides the database: nothing. They read no file and reach no network.
+/// What the operations need besides the database: nothing. They read no file and reach no network;
+/// a backup and an export write a new one.
 #[derive(Debug)]
 pub struct Env;
 

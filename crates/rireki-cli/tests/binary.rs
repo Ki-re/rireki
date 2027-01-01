@@ -128,7 +128,7 @@ fn an_agent_sees_the_rule_and_the_refusals_over_mcp() {
     assert!(instructions.starts_with("Before applying to any job, call `job_find`"));
     assert_eq!(hello["serverInfo"]["name"], "rireki");
     let tools = ask("tools/list", json!({}));
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 22);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 25);
 
     let mut begin = |key: &str| {
         let arguments = json!({"listing_id": listing, "idempotency_key": key});
