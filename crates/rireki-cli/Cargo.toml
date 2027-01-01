@@ -1,0 +1,24 @@
+[package]
+name = "rireki-cli"
+description = "The rireki command line, batch mode and MCP server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rireki"
+path = "src/main.rs"
+
+[dependencies]
+dodai = { workspace = true, features = ["cli"] }
+rireki-core = { path = "../rireki-core" }
+
+[dev-dependencies]
+dodai = { workspace = true, features = ["testkit"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

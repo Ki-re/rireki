@@ -1,0 +1,28 @@
+[package]
+name = "rireki-core"
+description = "Domain model, store and operations of the Rireki job application tracker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Passes on the check of output types, for tests.
+testkit = ["dodai/testkit"]
+
+[dependencies]
+dodai.workspace = true
+rusqlite.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+dodai = { workspace = true, features = ["testkit"] }
+
+[lints]
+workspace = true

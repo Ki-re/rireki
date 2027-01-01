@@ -1,0 +1,49 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/Ki-re/rireki"
+publish = false
+
+[workspace.dependencies]
+dodai = { path = "crates/dodai" }
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+proptest = "1.12"
+rusqlite = { version = "0.44", features = ["bundled"] }
+schemars = "1.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+serde_path_to_error = "0.1.20"
+sha2 = "0.11"
+tempfile = "3.27"
+thiserror = "2.0.24"
+time = { version = "0.3.55", features = ["formatting", "parsing"] }
+uuid = { version = "1.30", features = ["v7"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+
+# Debug information multiplies the size of the build directory.
+[profile.dev]
+debug = false
+
+[profile.test]
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = true

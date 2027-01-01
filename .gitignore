@@ -1,0 +1,12 @@
+/target/
+**/*.rs.bk
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/
