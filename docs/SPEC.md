@@ -65,8 +65,8 @@ event log keeps both.
 
 **Same ad** (one listing, returned instead of added): same `source` and `external_id`; or, when
 either has no external id, same URL key with the same title key and city. **Two different
-external ids are always two listings.** The URL key is host without `www.`, path, fragment, and
-the query without known tracking parameters (`utm_*`, `trk`, `refId`, `trackingId`); anything
+external ids are always two listings.** The URL key is host without `www.`, path, a fragment that
+may name an ad (`#/jobs/7`, not `#apply`), and the query without known tracking parameters (`utm_*`, `trk`, `refId`, `trackingId`); anything
 else, `ref` included, may identify an ad and is kept. For LinkedIn the external id is taken from
 `/jobs/view/<id>` or `currentJobId`. When in doubt both listings are kept and reported.
 

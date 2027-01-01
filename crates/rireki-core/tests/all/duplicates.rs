@@ -458,3 +458,11 @@ fn an_ad_seen_again_does_not_hide_a_duplicate() {
     let begin = json!({"listing_id": other.listing});
     store.fails("application_begin", begin, "possible_duplicate");
 }
+
+#[test]
+fn an_ad_alone_on_its_job_is_not_split_off_again() {
+    let store = Store::new();
+    let owl = store.plain_ad("owl");
+    let input = json!({"listing_id": owl.listing, "basis": "stated", "note": "its own opening"});
+    store.fails("listing_move", input, "invalid_input");
+}

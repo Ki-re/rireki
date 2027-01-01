@@ -188,17 +188,14 @@ pub(crate) fn document_for(
 /// What the user should know before sending this document.
 pub(crate) fn review_warning(tx: &Tx<'_>, id: DocumentId) -> Result<Option<&'static str>> {
     let (document, _) = find(tx, id)?;
-    // A master is the user's own.
-    if document.job_id.is_none() {
-        return Ok(None);
-    }
     let latest: BTreeMap<_, _> = document
         .reviews
         .iter()
         .map(|review| (&review.reviewer, review.verdict))
         .collect();
     Ok(if latest.is_empty() {
-        Some("no_review")
+        // A master is the user's own and needs none.
+        document.job_id.map(|_| "no_review")
     } else if latest.values().any(|verdict| *verdict == Verdict::Changes) {
         Some("changes_requested")
     } else {

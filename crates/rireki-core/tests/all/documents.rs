@@ -201,3 +201,43 @@ fn a_letter_goes_only_where_its_job_went() {
     let input = prepare(json!({"text": "Dear elks\u{202e}"}));
     store.fails("application_prepare", input, "invalid_input");
 }
+
+#[test]
+fn an_approval_does_not_take_a_letter_to_another_job() {
+    let store = Store::new();
+    let owl = store.plain_ad("owl");
+    let second = store.ad(
+        json!({"title": "owl keeper", "url": "https://copy.example.com/owl",
+        "job_id": owl.job, "basis": "inferred"}),
+    );
+    let elk = store.plain_ad("elk");
+    let input = json!({"kind": "cover_letter", "job_id": owl.job, "format": "text",
+        "source": "Dear owls"});
+    let letter = text(&store.ok("document_add", input)["document"]["document_id"]);
+    let application = store.begin(&second.listing);
+    let input = json!({"application_id": application,
+        "payload": {"cover_letter": {"document_id": letter}}});
+    let prepared = store.ok("application_prepare", input);
+    let approval = store.approve(&text(&prepared["preparation_id"]));
+    let input = json!({"listing_id": second.listing, "job_id": elk.job, "basis": "stated",
+        "note": "it is the elk job"});
+    store.ok("listing_move", input);
+    let start = json!({"application_id": application, "approval_id": approval});
+    let error = store.fails("application_send_start", start, "invalid_input");
+    assert!(error.message().contains("another job"));
+}
+
+#[test]
+fn a_template_with_requested_changes_is_reported() {
+    let store = Store::new();
+    let base = master(&store);
+    let review = json!({"document_id": base, "reviewer": "editor", "verdict": "changes",
+        "findings": "an old date"});
+    store.ok("document_review_add", review);
+    let application = store.begin(&store.plain_ad("owl").listing);
+    let files = json!([{"kind": "cv", "name": "cv.pdf", "sha256": "ab".repeat(32),
+        "document_id": base}]);
+    let input = json!({"application_id": application, "payload": {"files": files}});
+    let output = store.ok("application_prepare", input);
+    assert_eq!(output["warnings"][0]["warning"], "changes_requested");
+}

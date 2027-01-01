@@ -425,6 +425,15 @@ impl Op<Env> for ApplicationSendStart {
             .with_hint("Do not submit. Use the approval of this application."));
         }
         check_sendable(tx, application.id, preparation)?;
+        // Its ad may have been moved to another job since.
+        let Json(payload): Json<Payload> = tx.conn().query_row(
+            "SELECT payload FROM preparations WHERE id = ?1",
+            [preparation],
+            |row| row.get(0),
+        )?;
+        for (document, kind) in payload.check()? {
+            document_for(tx, document, kind, application.job)?;
+        }
         let purpose = Purpose::Send {
             application: application.id,
             supersedes: &application.supersedes,

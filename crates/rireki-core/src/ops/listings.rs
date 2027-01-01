@@ -199,6 +199,12 @@ pub(crate) fn save(tx: &Tx<'_>, input: &ListingInput, may_fill: bool) -> Result<
             }
             tx.conn().execute_batch("RELEASE fill")?;
         }
+        // The id is taken in always, or an ad with another id would count as this one too.
+        tx.conn().execute(
+            "UPDATE listings SET external_id = ?2
+             WHERE id = ?1 AND source = ?3 AND external_id IS NULL",
+            params![listing, ad.external_id, ad.source],
+        )?;
         return Ok(Saved {
             listing,
             job,
@@ -599,6 +605,10 @@ impl Op<Env> for ListingMove {
         }
         let to = match input.job_id {
             Some(job) => job,
+            // A repeated call must not leave one empty job after another.
+            None if board.ads(from).count() == 1 => {
+                return Err(invalid("job_id", "is required: the job has no other ad"));
+            }
             None => new_job(tx)?,
         };
         tx.conn().execute(

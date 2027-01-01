@@ -174,7 +174,7 @@ pub fn address(field: &str, url: &str) -> Result<Address> {
     if !host.contains(char::is_alphanumeric) {
         return Err(invalid(field, "must name a host such as example.com"));
     }
-    let rest = rest.split('#').next().unwrap_or_default();
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let path = path.trim_end_matches('/');
 
@@ -199,6 +199,11 @@ pub fn address(field: &str, url: &str) -> Result<Address> {
     if !kept.is_empty() {
         key.push('?');
         key.push_str(&kept.join("&"));
+    }
+    // Some sites name the ad there, as in `#/jobs/7`; `#apply` is only a place in the page.
+    if !fragment.starts_with(":~:") && fragment.contains(|c| matches!(c, '/' | '=' | '0'..='9')) {
+        key.push('#');
+        key.push_str(fragment);
     }
     Ok(Address {
         key,
@@ -272,6 +277,10 @@ mod tests {
         assert_eq!(
             key("https://example.com/j?ref=7&id=2"),
             "example.com/j?ref=7&id=2"
+        );
+        assert_ne!(
+            key("https://example.com/#/jobs/1"),
+            key("https://example.com/#/jobs/2")
         );
         assert_ne!(
             key("https://example.com/Jobs/A"),

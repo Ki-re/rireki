@@ -228,3 +228,16 @@ fn a_history_key_of_another_job_is_refused() {
     store.fails("application_record", input, "conflict");
     assert_eq!(store.status(&ad.job), "open");
 }
+
+#[test]
+fn an_import_keeps_ads_with_two_ids_apart() {
+    let store = Store::new();
+    let row = |id: Value| {
+        json!({"listing": {"title": "Baker", "url": "https://list.example.com/all",
+            "external_id": id}, "application": {"state": "submitted", "evidence": "seen"}})
+    };
+    let rows = json!([row(Value::Null), row("X".into()), row("Y".into())]);
+    let output = store.ok("import", json!({"rows": rows}));
+    assert_eq!(output["listings_added"], 2);
+    assert_eq!(output["applications_added"], 2);
+}
