@@ -1,5 +1,7 @@
 //! Who may apply to what: the claim and the checks behind it.
 
+use std::collections::BTreeSet;
+
 use dodai::op::{Idempotency, OpKind};
 use dodai::validate::invalid;
 use dodai::{Error, Json, Op, Result};
@@ -116,6 +118,46 @@ pub(crate) fn clear(board: &Board, job: JobId, purpose: Purpose<'_>) -> Result<V
         ));
     }
     Ok(passed)
+}
+
+/// Fails when a change of ads, employers or names made an application stop fewer ads than before.
+/// Only `job_mark_distinct` does that, with a reason. An ad that is `moved` may leave, and take its
+/// applications along, unless one of them may still be sent.
+pub(crate) fn keep_stops(before: &Board, after: &Board, moved: Option<ListingId>) -> Result<()> {
+    let kept = after.stops();
+    let mut running = Vec::new();
+    let mut pairs = BTreeSet::new();
+    for ((application, ad), (sent, job)) in before.stops() {
+        if kept.contains_key(&(application, ad)) {
+            continue;
+        }
+        if sent.is_running() {
+            running.push(sent.brief.clone());
+        } else if moved != Some(ad) && moved != Some(sent.listing) {
+            pairs.insert((sent.job, job));
+        }
+    }
+    if !running.is_empty() {
+        running.dedup_by_key(|brief| brief.application_id);
+        return Err(unconfirmed(&running));
+    }
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let pairs: Vec<_> = pairs
+        .into_iter()
+        .map(|(job, other)| json!({"job_id": job, "other_job_id": other}))
+        .collect();
+    Err(Error::new(
+        code::POSSIBLE_DUPLICATE,
+        "after this change, an application would no longer stop one to a job that may be the same",
+    )
+    .with_detail("pairs", pairs)
+    .with_hint(
+        "Compare each pair with `job_get`. If you are sure that they are two openings, call \
+         `job_mark_distinct` with the reason, then repeat this call. If you cannot tell, ask the \
+         user.",
+    ))
 }
 
 /// The error for applications that may have been sent.

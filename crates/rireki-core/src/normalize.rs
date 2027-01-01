@@ -43,10 +43,11 @@ fn plain(c: char) -> &'static str {
     }
 }
 
-/// Lowercase without accents.
+/// Lowercase without accents and without characters that do not show.
 pub fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
-    for c in text.chars().flat_map(char::to_lowercase) {
+    let shown = |c: &char| !is_hidden(*c) && !matches!(c, '\u{300}'..='\u{36f}' | '\u{fe0f}');
+    for c in text.chars().filter(shown).flat_map(char::to_lowercase) {
         match plain(c) {
             "" => folded.push(c),
             letters => folded.push_str(letters),
@@ -83,9 +84,18 @@ pub fn employer_key(name: &str) -> String {
 
 /// The words that say which job a title is for.
 pub fn title_words(title: &str) -> BTreeSet<String> {
+    let title = fold(title).replace("on-site", "onsite");
+    let outside = job_words(&outside_brackets(&title));
+    if outside.is_empty() {
+        // All of it is in brackets, or one was never closed.
+        return job_words(&title.replace(['(', ')', '[', ']', '{', '}'], " "));
+    }
+    outside
+}
+
+fn outside_brackets(title: &str) -> String {
     let mut depth = 0_u32;
-    let outside: String = fold(title)
-        .replace("on-site", "onsite")
+    title
         .chars()
         .map(|c| match c {
             '(' | '[' | '{' => {
@@ -99,9 +109,11 @@ pub fn title_words(title: &str) -> BTreeSet<String> {
             c if depth == 0 => c,
             _ => ' ',
         })
-        .collect();
-    outside
-        .split_whitespace()
+        .collect()
+}
+
+fn job_words(text: &str) -> BTreeSet<String> {
+    text.split_whitespace()
         .filter(|token| !(token.contains('/') && token.split('/').all(|p| GENDERS.contains(&p))))
         .flat_map(words)
         .filter(|word| !MARKERS.contains(word))
@@ -137,11 +149,11 @@ pub fn address(field: &str, url: &str) -> Result<Address> {
     // Browsers drop some of these and read `\` as `/`, so the URL would not mean what it shows.
     if url
         .chars()
-        .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+        .any(|c| c.is_whitespace() || is_hidden(c) || c == '\\')
     {
         return Err(invalid(
             field,
-            "must not contain spaces, control characters or backslashes",
+            "must not contain spaces, control or invisible characters, or backslashes",
         ));
     }
     let lower = url.to_ascii_lowercase();
@@ -221,15 +233,20 @@ pub fn source_key(source: &str) -> String {
     key.to_owned()
 }
 
+/// Whether a character does not show or changes the order of others. The one that only makes an
+/// emoji colourful is none.
+fn is_hidden(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0e}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// Refuses characters that do not show. They can hide text from the person who approves it.
 pub fn visible(field: &str, text: &str) -> Result<()> {
-    let hidden = |c: char| {
-        (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-            || matches!(c,
-                '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
-    };
-    if text.chars().any(hidden) {
+    if text.chars().any(is_hidden) {
         return Err(Error::invalid_input(
             field,
             format!("`{field}` must not contain control characters or invisible characters"),
@@ -289,6 +306,7 @@ mod tests {
             "https://user:SECRET@example.com/",
             "https://example.com/SECRET x",
             "https://example.com\\SECRET",
+            "https://exam\u{200b}ple.com/SECRET",
         ] {
             let error = address("url", url).unwrap_err();
             assert!(!format!("{error:?}").contains("SECRET"), "{url}");
@@ -305,6 +323,10 @@ mod tests {
             ("Senior Backend Engineer", "Backend Engineer"),
             ("Platform Team Lead Cloud", "Platform Team Lead Cloud EMEA"),
             ("C++ Developer", "Developer C++ (on-site)"),
+            ("T\u{e9}cnico de Sistemas", "Te\u{301}cnico de Sistemas"),
+            ("Backend Engineer", "Back\u{200b}end Engineer"),
+            ("Backend Engineer", "[Backend Engineer] Remote"),
+            ("Backend Engineer", "(Urgent Backend Engineer"),
         ] {
             assert!(is_similar(a, b), "{a} / {b}");
         }
@@ -312,6 +334,7 @@ mod tests {
             ("Backend Engineer", "Frontend Engineer"),
             ("C++ Developer", "C# Developer"),
             ("(Remote)", "Backend Engineer"),
+            ("(Office Manager)", "Backend Engineer"),
             ("Data Engineer Berlin", "Data Analyst Berlin"),
         ] {
             assert!(!is_similar(a, b), "{a} / {b}");
@@ -342,6 +365,8 @@ mod tests {
             "a\u{0}b",
             "a\u{e0041}b",
             "a\u{1b}[31m",
+            "a\u{3164}b",
+            "a\u{e0100}b",
         ] {
             assert!(visible("x", text).is_err());
         }

@@ -231,7 +231,13 @@ fn what_is_concluded_about_the_employer_is_compared() {
     assert_eq!(listing["employer"], "");
     let begin = json!({"listing_id": hidden.listing});
     store.fails("application_begin", begin.clone(), "possible_duplicate");
-    store.ok("job_update", json!({"job_id": hidden.job, "employer": ""}));
+    // Taking it back would let a second application through, so it needs a reason.
+    let back = json!({"job_id": hidden.job, "employer": ""});
+    store.fails("job_update", back.clone(), "possible_duplicate");
+    let pair = json!({"job_id": hidden.job, "other_job_id": direct.job,
+        "reason": "the recruiter meant another branch"});
+    store.ok("job_mark_distinct", pair);
+    store.ok("job_update", back);
     store.ok("application_begin", begin);
 }
 
@@ -347,4 +353,108 @@ fn a_claim_moved_next_to_a_sent_one_cannot_be_sent() {
     store.ok("listing_move", input);
     let start = json!({"application_id": application, "approval_id": approval});
     store.fails("application_send_start", start, "already_applied");
+}
+
+/// A recruiter's copy with the employer hidden, which resembles the direct ad by its pay.
+fn copy() -> Value {
+    json!({"title": "Backend Engineer", "advertiser": "Hire Co", "pay": pay(60000),
+        "url": "https://hire.example.com/1"})
+}
+
+/// Each change by which the copy would no longer resemble the direct ad, with a hidden employer or
+/// one known by another name. The changes get the job of the copy.
+#[test]
+fn no_change_lets_a_second_application_through() {
+    type Change = fn(&Store, &str) -> (&'static str, Value);
+    let changes: [(&str, Change); 5] = [
+        ("a guess at the employer", |_, job| {
+            let guess = json!({"job_id": job, "employer": "Fabrikam", "basis": "inferred"});
+            ("job_update", guess)
+        }),
+        ("another ad that names one", |_, job| {
+            let ad = json!({"title": "Backend Engineer", "employer": "Hire Co", "job_id": job,
+                "basis": "inferred", "url": "https://hire.example.com/2"});
+            ("listing_add", ad)
+        }),
+        ("an alias taken back", |store, job| {
+            let employer = json!({"job_id": job, "employer": "Brand", "basis": "stated"});
+            let alias = json!({"employer": "Example", "alias": "Brand"});
+            store.ok("employer_alias_set", alias.clone());
+            store.ok("job_update", employer);
+            let mut back = alias;
+            back["remove"] = true.into();
+            ("employer_alias_set", back)
+        }),
+        ("the employer taken back", |store, job| {
+            let employer = json!({"job_id": job, "employer": "Example", "basis": "stated"});
+            store.ok("job_update", employer);
+            let ad = json!({"title": "Backend Engineer", "employer": "Other", "job_id": job,
+                "basis": "inferred", "url": "https://hire.example.com/2"});
+            store.ok("listing_add", ad);
+            ("job_update", json!({"job_id": job, "employer": ""}))
+        }),
+        ("the ad that resembles it moved away", |store, job| {
+            let ad = json!({"title": "Server Wizard", "job_id": job, "basis": "inferred",
+                "url": "https://hire.example.com/2"});
+            store.ok("listing_add", ad);
+            let seen = store.ok("listing_add", copy());
+            let moved = json!({"listing_id": seen["listing_id"], "basis": "inferred",
+                "note": "another opening"});
+            ("listing_move", moved)
+        }),
+    ];
+    for is_running in [true, false] {
+        for (name, change) in changes {
+            let store = Store::new();
+            let direct = store.ad(with_url(
+                json!({"title": "Backend Engineer", "employer": "Example", "pay": pay(60000)}),
+                1,
+            ));
+            let other = store.ad(copy());
+            if is_running {
+                store.send(&direct.listing);
+            } else {
+                store.apply(&direct.listing);
+            }
+            let (op, input) = change(&store, &other.job);
+            let before = store.snapshot();
+            let code = if is_running {
+                "unconfirmed"
+            } else {
+                "possible_duplicate"
+            };
+            let error = store.fails(op, input.clone(), code);
+            assert_eq!(store.snapshot(), before, "{name}");
+            let begin = json!({"listing_id": other.listing});
+            store.fails("application_begin", begin.clone(), "possible_duplicate");
+            if !is_running {
+                // The way past says why.
+                let mut pair = error.details()["pairs"][0].clone();
+                pair["reason"] = "the user asked the recruiter".into();
+                store.ok("job_mark_distinct", pair);
+                store.ok(op, input);
+                // Its first ad that is left; one that was moved took its resemblance along.
+                let job = store.ok("job_get", json!({"job_id": other.job}));
+                store.begin(&text(&job["listings"][0]["listing_id"]));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_ad_seen_again_does_not_hide_a_duplicate() {
+    let store = Store::new();
+    let direct = store.ad(with_url(
+        json!({"title": "Backend Engineer", "employer": "Example", "pay": pay(60000)}),
+        1,
+    ));
+    let other = store.ad(copy());
+    store.send(&direct.listing);
+    let mut again = copy();
+    again["employer"] = "Hire Co".into();
+    let output = store.ok("listing_add", again);
+    assert_eq!(output["filled"], json!([]));
+    assert_eq!(output["begin_refusal"], "possible_duplicate");
+    let begin = json!({"listing_id": other.listing});
+    store.fails("application_begin", begin, "possible_duplicate");
 }

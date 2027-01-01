@@ -15,7 +15,7 @@ use crate::model::{
     optional_note, required_line, required_note,
 };
 use crate::normalize::{address, source_key, text_key};
-use crate::ops::claims::{Purpose, clear, unconfirmed};
+use crate::ops::claims::{Purpose, clear, keep_stops, unconfirmed};
 use crate::store::{About, Env, Tx, event};
 
 const MAX_DESCRIPTION: usize = 20_000;
@@ -187,11 +187,18 @@ pub(crate) fn save(tx: &Tx<'_>, input: &ListingInput, may_fill: bool) -> Result<
                     .with_hint("Use `listing_move` if it is for the job you named."),
             );
         }
-        let filled = if may_fill {
-            fill(tx, listing, job, &ad, input)?
-        } else {
-            Vec::new()
-        };
+        let mut filled = Vec::new();
+        if may_fill {
+            let before = Board::load(tx)?;
+            tx.conn().execute_batch("SAVEPOINT fill")?;
+            filled = fill(tx, listing, job, &ad, input)?;
+            // What is new here must not let a second application through. The ad is stored anyway.
+            if !filled.is_empty() && keep_stops(&before, &Board::load(tx)?, None).is_err() {
+                tx.conn().execute_batch("ROLLBACK TO fill")?;
+                filled.clear();
+            }
+            tx.conn().execute_batch("RELEASE fill")?;
+        }
         return Ok(Saved {
             listing,
             job,
@@ -200,6 +207,7 @@ pub(crate) fn save(tx: &Tx<'_>, input: &ListingInput, may_fill: bool) -> Result<
         });
     }
 
+    let before = input.job_id.map(|_| Board::load(tx)).transpose()?;
     let job = match input.job_id {
         Some(job) => job,
         None => new_job(tx)?,
@@ -242,6 +250,9 @@ pub(crate) fn save(tx: &Tx<'_>, input: &ListingInput, may_fill: bool) -> Result<
         ])?;
     let detail = json!({"basis": input.basis, "note": note});
     event(tx, "listing_added", about(job, listing), &detail)?;
+    if let Some(before) = before {
+        keep_stops(&before, &Board::load(tx)?, None)?;
+    }
     Ok(Saved {
         listing,
         job,
@@ -369,7 +380,8 @@ pub struct ListingAddOutput {
     pub listing_id: ListingId,
     /// False when the same ad was there already.
     pub created: bool,
-    /// The fields of the stored ad that were empty and have a value now.
+    /// The fields of the stored ad that were empty and have a value now. None when filling them in
+    /// would hide that the job may be one that was applied to.
     pub filled: Vec<String>,
     /// The job it is for.
     pub job: JobSummary,
@@ -597,7 +609,9 @@ impl Op<Env> for ListingMove {
         for job in [from, to] {
             event(tx, "listing_moved", about(job, listing), &detail)?;
         }
+        let before = board;
         let board = Board::load(tx)?;
+        keep_stops(&before, &board, Some(listing))?;
         Ok(ListingMoveOutput {
             from: board.summary(from),
             to: board.summary(to),

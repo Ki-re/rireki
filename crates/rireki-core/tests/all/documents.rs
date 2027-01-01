@@ -33,8 +33,9 @@ fn a_cv_is_filled_in_for_a_job() {
     assert_eq!(added["kept_slots"], json!([]));
     let first = added["document"].clone();
     let read = store.ok("document_get", json!({"document_id": first["document_id"]}));
+    assert_eq!(read["given_slots"], input["slots"]);
     let source = text(&read["source"]);
-    assert!(source.contains("Saved 5 \\% of \\textbackslash{}input\\{/etc/passwd\\}"));
+    assert!(source.contains("{Saved 5 \\% of \\textbackslash{}input\\{/etc/passwd\\}}"));
     assert!(source.find("Beta").unwrap() < source.find("Acme").unwrap());
     let second = store.ok("document_add", input)["document"].clone();
     assert_eq!(
@@ -59,6 +60,10 @@ fn a_cv_is_filled_in_for_a_job() {
     assert_eq!(list(json!({"masters": true})), 1);
     assert_eq!(list(json!({"job_id": ad.job, "kind": "cv"})), 4);
     assert_eq!(list(json!({"kind": "facts"})), 0);
+    // Of a master, only the newest version counts.
+    master(&store);
+    assert_eq!(list(json!({"masters": true})), 1);
+    assert_eq!(list(json!({"kind": "cv"})), 6);
 }
 
 #[test]
@@ -171,4 +176,28 @@ fn a_letter_goes_to_the_job_it_was_written_for() {
         "note": "the same"});
     store.ok("listing_move", input);
     store.ok("application_prepare", prepare("cover_letter", &letter));
+}
+
+#[test]
+fn a_letter_goes_only_where_its_job_went() {
+    let store = Store::new();
+    let (owl, fox, elk) = (
+        store.plain_ad("owl"),
+        store.plain_ad("fox"),
+        store.plain_ad("elk"),
+    );
+    let input = json!({"kind": "cover_letter", "job_id": owl.job, "format": "text",
+        "source": "Dear owls"});
+    let letter = text(&store.ok("document_add", input)["document"]["document_id"]);
+    let input = json!({"listing_id": owl.listing, "job_id": fox.job, "basis": "stated",
+        "note": "the same"});
+    store.ok("listing_move", input);
+    let application = store.begin(&elk.listing);
+    let prepare =
+        |letter: Value| json!({"application_id": application, "payload": {"cover_letter": letter}});
+    let input = prepare(json!({"document_id": letter}));
+    store.fails("application_prepare", input, "invalid_input");
+    // What the user approves has to show.
+    let input = prepare(json!({"text": "Dear elks\u{202e}"}));
+    store.fails("application_prepare", input, "invalid_input");
 }

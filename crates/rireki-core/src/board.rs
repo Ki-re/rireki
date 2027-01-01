@@ -37,6 +37,8 @@ pub struct Ad {
 pub struct Sent {
     pub id: ApplicationId,
     pub job: JobId,
+    /// The ad it was made through.
+    pub listing: ListingId,
     pub origin: Origin,
     pub state: ApplicationState,
     pub brief: ApplicationBrief,
@@ -169,7 +171,8 @@ impl Board {
                (SELECT o.result FROM outcomes o WHERE o.application_id = a.id
                 ORDER BY o.seq DESC LIMIT 1),
                (SELECT json_group_array(t.id) FROM attempts t
-                WHERE t.application_id = a.id AND t.result IS NULL)
+                WHERE t.application_id = a.id AND t.result IS NULL),
+               a.listing_id
              FROM applications a JOIN listings l ON l.id = a.listing_id
              WHERE a.state <> 'abandoned' ORDER BY a.seq",
         )?;
@@ -186,6 +189,7 @@ impl Board {
             let sent = Sent {
                 id,
                 job,
+                listing: row.get(10)?,
                 origin: row.get(2)?,
                 state,
                 brief: ApplicationBrief {
@@ -302,6 +306,23 @@ impl Board {
                 })
             })
             .collect()
+    }
+
+    /// Each application with every ad through which it stops another one.
+    pub fn stops(&self) -> BTreeMap<(ApplicationId, ListingId), (&Sent, JobId)> {
+        let mut stops = BTreeMap::new();
+        for (&job, entry) in self.jobs.iter().filter(|(_, job)| !job.sent.is_empty()) {
+            let candidates = self.candidates(job);
+            let others = candidates.iter().map(|candidate| candidate.job_id);
+            for other in std::iter::once(job).chain(others) {
+                for ad in self.ads(other) {
+                    for sent in &entry.sent {
+                        stops.insert((sent.id, ad.id), (sent, other));
+                    }
+                }
+            }
+        }
+        stops
     }
 
     fn rules(&self, job: JobId, own: &BTreeSet<String>, other: JobId) -> BTreeSet<&'static str> {

@@ -149,7 +149,7 @@ whether it went out, with date, evidence and result if known.
   job is abandoned in the same write. A running send stays as it is.
 - It has an attempt without a payload, so `application_resolve` works on it. `not_submitted` makes
   it `abandoned`, since there is no claim to return to.
-- It carries a `history_key` from its source (default: listing identity and date). Seen again with
+- It carries a `history_key` from its source, which is refused for another job (default: listing identity and date). Seen again with
   the same or weaker evidence, it is skipped. Seen again as `submitted`, an `unconfirmed` or
   `abandoned` record becomes `submitted`.
 
@@ -191,7 +191,15 @@ A write without a required key fails.
 **Moving and unmarking.** A **running send** is an `unconfirmed` attempt started by `send_start`:
 its session may still click. `listing_move` is refused while the job it leaves or the job it
 joins has a running send, or when both have a claim. `job_mark_distinct`
-is refused while either job has a running send; resolve it first. A past `unconfirmed` record has
+is refused while either job has a running send; resolve it first.
+
+**Only `job_mark_distinct` lifts a block.** A change of an employer, an alias, an ad or a link is
+refused when an application would stop fewer ads after it than before, because a wrong guess at the
+employer would otherwise let a second application through. The refusal names the pairs to mark
+first. An ad that is moved may leave, and takes its applications along, unless one of them is a
+running send. An ad seen again is stored without what would lift a block.
+
+**While a send runs.** A past `unconfirmed` record has
 nothing that can still click, so it does not freeze links: it blocks claims, and a wrong link on
 it can still be corrected. A `claimed` application that a move puts next to a sent one is stopped
 by `send_start`.
@@ -339,7 +347,8 @@ Built the billing service.
 
 `document_add` with a `base_id` takes `slots` (name to text) and `blocks` (which to keep, in what
 order). The tool escapes every LaTeX character in the text, allows only `**bold**` and `*italic*`,
-and writes the source. Everything outside the slots, such as commands, paths and links, comes from
+puts the text in a group and writes the source. This holds for running text: a master must have no
+slot in a file name, a link or an option. Everything outside the slots, such as commands, paths and links, comes from
 the master unchanged. An unknown slot or block is refused, naming the field
 and the master's valid names, not what was sent. The answer lists `kept_slots`: the slots that
 still hold the master's text, which in a letter may name another company. An agent can propose the

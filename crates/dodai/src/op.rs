@@ -213,7 +213,8 @@ impl<E> Operation<E> {
         {
             let key = json!({
                 "description": "Identifies this request. Repeat the call with the same key to \
-                    retry it without repeating its effect; use a new key for every new request.",
+                    retry it without repeating its effect; use a new random key \
+                    for every new request, never one made from its input.",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128,

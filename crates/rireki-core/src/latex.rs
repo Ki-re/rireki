@@ -252,8 +252,10 @@ impl Filled<'_> {
                         self.unused.remove(*name);
                         let text = escape(text);
                         if !text.is_empty() {
+                            // A group, so that no command before it reads the text as its option.
+                            self.out.push('{');
                             self.out.push_str(&text);
-                            self.out.push('\n');
+                            self.out.push_str("}\n");
                         }
                     }
                 },
@@ -308,11 +310,18 @@ fn is_name(name: &str) -> bool {
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    for (index, line) in text.trim_end().split('\n').enumerate() {
-        if index > 0 {
+    let mut is_blank = false;
+    for (index, line) in text.trim().split('\n').enumerate() {
+        let line = line.trim_end();
+        if index > 0 && !is_blank {
             out.push('\n');
         }
-        inline(line.trim_end(), &mut out);
+        // An empty line would end many commands in the middle of their argument.
+        if line.is_empty() && !is_blank && index > 0 {
+            out.push_str("\\endgraf\n");
+        }
+        is_blank = line.is_empty();
+        inline(line, &mut out);
     }
     out
 }
@@ -346,6 +355,9 @@ fn inline(line: &str, out: &mut String) {
             '<' => out.push_str("\\textless{}"),
             '>' => out.push_str("\\textgreater{}"),
             '|' => out.push_str("\\textbar{}"),
+            // Two of them would become a dash, and a quote after `?` or `!` another mark.
+            '-' if rest.starts_with("--") => out.push_str("-{}"),
+            '`' => out.push_str("{`}"),
             // Some languages of `babel` give it a meaning.
             '"' => out.push_str("{\\char34}"),
             // After `\item` or `\\` these would be an argument.
@@ -404,7 +416,7 @@ mod tests {
     #[test]
     fn only_the_slot_changes() {
         let filled = fill(&[("acme.text", "New: 100 % \\input{x}")], None).unwrap();
-        let expected = MASTER.replace("Old text.", "New: 100 \\% \\textbackslash{}input\\{x\\}");
+        let expected = MASTER.replace("Old text.", "{New: 100 \\% \\textbackslash{}input\\{x\\}}");
         assert_eq!(filled, expected);
         let filled = fill(&[("intro", "")], None).unwrap();
         assert_eq!(filled, MASTER.replace("I build things.\n", ""));
@@ -465,6 +477,7 @@ mod tests {
             "\\textbackslash{} \\{ \\} \\$ \\& \\# \\_ \\% \\textasciicircum{} \\textasciitilde{} \
              \\textless{} \\textgreater{} \\textbar{} {\\char34} {[} {]}"
         );
+        assert_eq!(escape("a\n\n \n\nb -- ?`c\n"), "a\n\\endgraf\nb -{}- ?{`}c");
         assert_eq!(
             escape("%</slot>\n\\end{document}"),
             "\\%\\textless{}/slot\\textgreater{}\n\\textbackslash{}end\\{document\\}"

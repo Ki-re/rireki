@@ -110,7 +110,19 @@ fn record(tx: &Tx<'_>, listing: ListingId, past: &PastApplication) -> Result<Pas
         .query_row([&key], |row| row.get(0))
         .optional()?;
     let (application, mut action) = match known {
-        Some(id) => (Application::find(tx, id)?, PastAction::Unchanged),
+        Some(id) => {
+            let application = Application::find(tx, id)?;
+            if application.job != job_of(tx, listing)? {
+                return Err(Error::conflict(
+                    "history_key_used",
+                    "this `history_key` is of an application to another job",
+                )
+                .with_detail("application_id", id)
+                .with_detail("job_id", application.job)
+                .with_hint("Use a key that is unique in its source, or leave it out."));
+            }
+            (application, PastAction::Unchanged)
+        }
         None => (insert(tx, listing, past, &key, &note)?, PastAction::Added),
     };
 

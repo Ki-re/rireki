@@ -166,10 +166,12 @@ pub(crate) fn document_for(
     let Some(made_for) = document.job_id.filter(|made_for| *made_for != job) else {
         return Ok(());
     };
-    // A job without ads was joined with another one; what was written for it still holds.
+    // A job without ads was joined with another one. What was written for it holds there.
     let is_joined: bool = tx.conn().query_row(
-        "SELECT NOT EXISTS (SELECT 1 FROM listings WHERE job_id = ?1)",
-        [made_for],
+        "SELECT NOT EXISTS (SELECT 1 FROM listings WHERE job_id = ?1)
+           AND EXISTS (SELECT 1 FROM events e JOIN listings l ON l.id = e.listing_id
+                       WHERE e.job_id = ?1 AND l.job_id = ?2)",
+        params![made_for, job],
         |row| row.get(0),
     )?;
     if is_joined {
@@ -230,7 +232,8 @@ pub struct DocumentAddInput {
     #[serde(default)]
     pub base_id: Option<DocumentId>,
     /// With `base_id`: new texts for slots of the master, by name. Plain text, in which only
-    /// `**bold**` and `*italic*` have a meaning; LaTeX commands come out as text.
+    /// `**bold**` and `*italic*` have a meaning; LaTeX commands come out as text. That holds for
+    /// slots in running text. A master must have none in a file name, link or option.
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
     /// With `base_id`: the blocks of the master to keep, in order. Default: all.
@@ -440,6 +443,9 @@ pub struct DocumentGetOutput {
     pub slots: Vec<Slot>,
     /// The blocks of a LaTeX document, in order.
     pub blocks: Vec<String>,
+    /// For a version made from a master: the texts given for its slots, as plain text. To change
+    /// one, send all of them again with `document_add`.
+    pub given_slots: BTreeMap<String, String>,
     /// The whole source.
     pub source: String,
 }
@@ -477,10 +483,16 @@ impl Op<Env> for DocumentGet {
         } else {
             (Vec::new(), Vec::new())
         };
+        let given: Option<Json<BTreeMap<String, String>>> = tx.conn().query_row(
+            "SELECT slots FROM documents WHERE id = ?1",
+            [input.document_id],
+            |row| row.get(0),
+        )?;
         Ok(DocumentGetOutput {
             document,
             slots,
             blocks,
+            given_slots: given.map(|Json(given)| given).unwrap_or_default(),
             source,
         })
     }
@@ -499,7 +511,7 @@ pub struct DocumentListInput {
     /// Only documents for this job.
     #[serde(default)]
     pub job_id: Option<JobId>,
-    /// Only the user's own documents.
+    /// Only the user's own documents, each in its newest version.
     #[serde(default)]
     pub masters: bool,
     /// The most to return, 1 to 200.
@@ -517,7 +529,8 @@ pub struct DocumentListOutput {
 impl Op<Env> for DocumentList {
     const NAME: &'static str = "document_list";
     const DESCRIPTION: &'static str = "List document versions, newest first, without their \
-        source. `masters: true` lists the user's own CVs, letter templates and facts.";
+        source. `masters: true` lists the newest version of each of the user's own CVs, letter \
+        templates and facts.";
     const KIND: OpKind = OpKind::Read;
     type Input = DocumentListInput;
     type Output = DocumentListOutput;
@@ -528,7 +541,10 @@ impl Op<Env> for DocumentList {
         let mut query = tx.conn().prepare_cached(&format!(
             "SELECT {COLUMNS} FROM documents
              WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR job_id = ?2)
-               AND (NOT ?3 OR job_id IS NULL)
+               AND (NOT ?3 OR (job_id IS NULL AND NOT EXISTS (
+                 SELECT 1 FROM documents AS later
+                 WHERE later.job_id IS NULL AND later.kind = documents.kind
+                   AND later.name = documents.name AND later.version > documents.version)))
              ORDER BY seq DESC LIMIT ?4"
         ))?;
         let rows = query.query_map(

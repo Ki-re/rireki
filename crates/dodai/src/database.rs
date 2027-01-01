@@ -38,6 +38,8 @@ pub struct Database {
 impl Database {
     /// Opens the database at `path`, checks ownership, configures WAL and applies migrations.
     pub fn open(path: &Path, schema: &Schema) -> Result<Self> {
+        #[cfg(unix)]
+        create_private(path)?;
         let conn = Connection::open(path)
             .map_err(|error| Error::io(format!("cannot open `{}`: {error}", path.display())))?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
@@ -152,10 +154,30 @@ fn check_owner(conn: &Connection, path: &Path, schema: &Schema) -> Result<()> {
             _ => error.into(),
         })?;
     let application_id: i64 = conn.pragma_query_one(None, "application_id")?;
-    if objects > 0 && application_id != schema.application_id {
+    let is_new = objects == 0 && application_id == 0;
+    if !is_new && application_id != schema.application_id {
         return Err(foreign());
     }
     Ok(())
+}
+
+/// Creates the file closed to other users, whatever its directory allows. SQLite gives the files
+/// beside it the same permissions.
+#[cfg(unix)]
+fn create_private(path: &Path) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let created = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path);
+    match created {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(Error::io(format!(
+            "cannot create `{}`: {error}",
+            path.display()
+        ))),
+        _ => Ok(()),
+    }
 }
 
 fn user_version(conn: &Connection) -> Result<usize> {
@@ -234,6 +256,10 @@ impl From<rusqlite::Error> for Error {
             ),
             Some(ffi::ErrorCode::DatabaseCorrupt | ffi::ErrorCode::NotADatabase) => corrupt(&error),
             None if unreadable => corrupt(&error),
+            // Its text has the whole SQL.
+            _ if let Sql::SqlInputError { msg, .. } = &error => {
+                Self::internal(format!("the store failed: {msg}"))
+            }
             _ => Self::internal(format!("the store failed: {error}")),
         }
     }

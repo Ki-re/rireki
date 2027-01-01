@@ -16,6 +16,7 @@ use crate::model::{
     ApplicationId, ApplicationState, ApprovalId, AttemptId, AttemptResult, Day, DocumentId, JobId,
     Origin, Outcome, PreparationId, code, optional_note, required_line, required_note,
 };
+use crate::normalize::visible;
 use crate::ops::applications::{Application, set_state, wrong_state};
 use crate::ops::claims::{Purpose, clear};
 use crate::ops::documents::{DocumentKind, document_for, review_warning};
@@ -100,6 +101,7 @@ impl Payload {
         }
         for file in &self.files {
             required_line("files.name", &file.name)?;
+            visible("files.name", &file.name)?;
             if file.name.contains(['/', '\\']) {
                 return Err(invalid("files.name", "must be a name without directories"));
             }
@@ -125,6 +127,7 @@ impl Payload {
             match (&letter.text, letter.document_id) {
                 (Some(text), None) => {
                     required_note("cover_letter.text", text)?;
+                    visible("cover_letter.text", text)?;
                 }
                 (None, Some(id)) => documents.push((id, Some(DocumentKind::CoverLetter))),
                 _ => {
@@ -141,8 +144,11 @@ impl Payload {
         for answer in &self.answers {
             required_note("answers.question", &answer.question)?;
             long_text("answers.answer", &answer.answer)?;
+            visible("answers.question", &answer.question)?;
+            visible("answers.answer", &answer.answer)?;
         }
         let note = optional_note("note", self.note.as_deref())?;
+        visible("note", &note)?;
         if self.files.is_empty()
             && self.cover_letter.is_none()
             && self.answers.is_empty()

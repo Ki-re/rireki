@@ -15,7 +15,7 @@ use crate::model::{
 };
 use crate::normalize::{address, fold};
 use crate::ops::applications::{ApplicationView, Which, check_limit, default_limit, read};
-use crate::ops::claims::{Purpose, clear};
+use crate::ops::claims::{Purpose, clear, keep_stops};
 use crate::ops::listings::{Listing, check_job, refuse_running};
 use crate::store::{About, Env, Tx, event};
 
@@ -290,6 +290,7 @@ impl Op<Env> for JobUpdate {
     fn run(tx: &Tx<'_>, input: &JobUpdateInput, (): ()) -> Result<JobUpdateOutput> {
         let job = input.job_id;
         check_job(tx, job)?;
+        let before = Board::load(tx)?;
         let mut is_changed = false;
         match input.employer.as_deref().map(str::trim) {
             None if input.basis.is_some() || input.employer_note.is_some() => {
@@ -352,6 +353,7 @@ impl Op<Env> for JobUpdate {
             params![job, tx.now()],
         )?;
         let board = Board::load(tx)?;
+        keep_stops(&before, &board, None)?;
         Ok(JobUpdateOutput {
             job: board.summary(job),
             candidates: board.candidates(job),
@@ -507,6 +509,7 @@ impl Op<Env> for EmployerAliasSet {
         if changed {
             let detail = json!({"employer": employer, "alias": alias, "removed": input.remove});
             event(tx, "alias_set", About::default(), &detail)?;
+            keep_stops(&board, &Board::load(tx)?, None)?;
         }
         Ok(EmployerAliasSetOutput { changed })
     }

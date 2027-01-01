@@ -208,3 +208,23 @@ fn a_result_shows_that_it_was_sent() {
         store.fails("import", json!({"rows": rows}), "invalid_input");
     }
 }
+
+#[test]
+fn a_history_key_of_another_job_is_refused() {
+    let store = Store::new();
+    let past = |state: &str| json!({"state": state, "evidence": "seen", "history_key": "1"});
+    let output = store.ok(
+        "import",
+        json!({"rows": [row(1, past("submitted")), row(2, past("submitted"))]}),
+    );
+    assert_eq!(output["applications_added"], 1);
+    assert_eq!(output["failed"][0]["row"], 1);
+    assert_eq!(
+        output["failed"][0]["error"]["details"]["reason"],
+        "history_key_used"
+    );
+    let ad = store.plain_ad("owl");
+    let input = json!({"listing_id": ad.listing, "application": past("submitted")});
+    store.fails("application_record", input, "conflict");
+    assert_eq!(store.status(&ad.job), "open");
+}
