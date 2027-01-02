@@ -27,12 +27,14 @@ a new `idempotency_key`; reuse a key only to retry the identical call.
 ## 1. Read
 
 1. `listing_get` for the ad (`job_get` lists a job's ads). If its text is missing or only a teaser,
-   ask the user for the full ad. Do not guess the requirements.
-2. The user's own documents: `document_list` with `masters: true`, once for each `kind` you need: `cv`,
-   and `facts` with `limit: 200`. If a `total` is higher than what came back, stop and tell the
-   user: you would miss sources. `document_get` the CV master and every facts document. Leave
-   out a `motive-...` unless the user confirms that the reason is for this job, also when it names
-   the same company.
+   ask the user for the full ad and store it with `listing_add`: the same ad with a longer
+   `description` replaces the short one. Do not guess the requirements.
+2. The user's own documents: `document_list` with `masters: true`, once for each `kind`: `cv` and
+   `facts`, with `limit: 200`. Then `kind: facts` with the `job_id`: what holds for this job only, such
+   as why the user wants it. If a `total` is higher than what came back, stop and tell the user: you
+   would miss sources. `document_get` the CV master and the newest version of each facts
+   name. Leave out a `motive-...` without a job, unless the user confirms that it is the reason for
+   this job too.
 3. Choose the master by language. The CV's language is the master's. If the ad is in another
    language and no master matches, ask: send the CV as it is, or have the user approve a master in
    the other one. Never translate claims silently: titles, degrees and skill levels shift.
@@ -48,8 +50,10 @@ each with the source line that answers it, so that no text from the ad reaches t
 
 Tell the user the gaps: what the ad asks for and the sources do not show. If the user says they do
 have it, show the exact sentence you would record and store it once they confirm: `document_add`
-with `kind: facts`, `format: text`, the same `name`, `confirmed_by`, `quote` and no `job_id`. Send
-the **whole** list plus the new line, because a version replaces the one before it.
+with `kind: facts`, `confirmed_by`, `quote`, the `name` of the list, its newest version as `base_id`, and
+only the new line as `source`. The tracker adds it, so no confirmed line is lost by retyping. The first
+list has `format: text` instead of `base_id`. To correct or remove a line, show the user the whole new
+list and send that without `base_id`.
 If fewer than three points hold, or most must-haves are missing, first say so, ask only whether it is
 still worth applying, and wait.
 

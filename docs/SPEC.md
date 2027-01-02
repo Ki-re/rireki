@@ -55,7 +55,9 @@ several users, currency conversion, full-text search.
 A job has many listings. An application belongs to a listing, so it follows the listing when the
 listing is moved to another job.
 
-The ad is never rewritten by inference. `employer_as_written` stays as it was read. What an
+The ad is never rewritten by inference. `employer_as_written` stays as it was read. Seen again by
+`listing_add`, an ad gets what was empty, a longer description in place of a shorter one, and another last
+day to apply; the answer names the fields in `filled`. No duplicate rule reads those two. What an
 agent concludes goes on the job: `employer` with `basis` = `stated` or `inferred` and a note.
 
 Linking is reversible: `listing_move` puts a listing on another job or on a new one, and the
@@ -186,7 +188,7 @@ session can resolve what it did not send.
 | `application_record` | write, key | One past application |
 | `application_outcome` | write, key | Result |
 | `application_list` | read | By state; `claimed` and `unconfirmed` are what to resume |
-| `document_add` | write, key | A new version: a master with its source and the user's words, or a document for a job from `base_id`, `slots` and `blocks`, or as plain text |
+| `document_add` | write, key | A new version: a master with its source and the user's words, or a document for a job from `base_id`, `slots` and `blocks`, or as plain text. Facts: a whole list, or new lines for the newest version |
 | `document_get` | read | One version with its source and reviews |
 | `document_list` | read | By kind or job; no sources |
 | `document_review_add` | write, key | Verdict and findings on one version |
@@ -348,7 +350,9 @@ The tool stores and links; **skills do the writing**. The tool runs no model and
   one needs `confirmed_by` and the user's words, since it is the only LaTeX that is trusted.
 - A document for a job is made from a master (`base_id`), or is plain text or Markdown.
 - `facts` is a list of things the user confirmed that the master leaves out. The CV master and facts
-  are the only sources of claims. A letter template is none: its words were written for other jobs.
+  are the only sources of claims. Facts with a job hold for that job only, such as why the user wants
+  it. All facts need `confirmed_by` and the user's words. With the newest version as `base_id`, only
+  the new lines are sent, so that none is lost by retyping. A letter template is no source: its words were written for other jobs.
 - `document_list` says with `total` how many match, so that a cut is seen and no source is missed.
 - PDFs are not stored: only name and SHA-256 of what was sent. The source text is stored,
   because tailoring needs it and it shows later what a hash cannot.
@@ -372,7 +376,8 @@ puts the text in a group and writes the source. This holds for running text: a m
 slot in a file name, a link or an option. Everything outside the slots, such as commands, paths and links, comes from
 the master unchanged. An unknown slot or block is refused, naming the field
 and the master's valid names, not what was sent. The answer lists `kept_slots`: the slots that
-still hold the master's text, which in a letter may name another company. `document_get` returns the
+still hold the master's text, which in a letter may name another company. `application_prepare` warns
+of such a letter with `kept_slots`, and of a template that is sent itself with `template`. `document_get` returns the
 plain texts a version was filled with as `given_slots`, to make the next one from. An agent can propose the
 markers once; the user approves the marked master.
 

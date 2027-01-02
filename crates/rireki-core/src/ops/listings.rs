@@ -179,7 +179,8 @@ pub(crate) struct Saved {
     pub filled: Vec<String>,
 }
 
-/// Adds the ad unless it is stored. Of a stored one it fills what was empty when `may_fill`.
+/// Adds the ad unless it is stored. Of a stored one it fills in what this look says more when
+/// `may_fill`.
 pub(crate) fn save(tx: &Tx<'_>, input: &ListingInput, may_fill: bool) -> Result<Saved> {
     let ad = clean(input)?;
     if let Some(job) = input.job_id {
@@ -292,7 +293,8 @@ fn about(job: JobId, listing: ListingId) -> About {
     }
 }
 
-/// Puts what is known now where nothing was known. Nothing that was read before changes.
+/// Puts what is known now where nothing was known. Of what was read before, only the description
+/// changes, to a longer one, and the last day to apply.
 fn fill(
     tx: &Tx<'_>,
     listing: ListingId,
@@ -310,14 +312,23 @@ fn fill(
         }
         Ok(())
     };
-    for (field, value) in [
-        ("employer", &ad.employer),
-        ("advertiser", &ad.advertiser),
-        ("description", &ad.description),
-    ] {
+    for (field, value) in [("employer", &ad.employer), ("advertiser", &ad.advertiser)] {
         let sql =
             format!("UPDATE listings SET {field} = ?2 WHERE id = ?1 AND {field} = '' AND ?2 <> ''");
         set(field, &sql, &[value])?;
+    }
+    // The first look at an ad is often a teaser. Counted here, because SQLite stops at a NUL.
+    let stored: String = tx.conn().query_row(
+        "SELECT description FROM listings WHERE id = ?1",
+        [listing],
+        |row| row.get(0),
+    )?;
+    if ad.description.chars().count() > stored.chars().count() {
+        set(
+            "description",
+            "UPDATE listings SET description = ?2 WHERE id = ?1",
+            &[&ad.description],
+        )?;
     }
     set(
         "city",
@@ -339,13 +350,18 @@ fn fill(
     for (field, value) in [
         ("work_mode", &input.work_mode as &dyn rusqlite::ToSql),
         ("posted_on", &input.posted_on),
-        ("closes_on", &input.closes_on),
     ] {
         let sql = format!(
             "UPDATE listings SET {field} = ?2 WHERE id = ?1 AND {field} IS NULL AND ?2 IS NOT NULL"
         );
         set(field, &sql, &[value])?;
     }
+    set(
+        "closes_on",
+        "UPDATE listings SET closes_on = ?2
+         WHERE id = ?1 AND closes_on IS NOT ?2 AND ?2 IS NOT NULL",
+        &[&input.closes_on],
+    )?;
     if let Some(pay) = pay {
         set(
             "pay",
@@ -404,7 +420,8 @@ pub struct ListingAddOutput {
     pub listing_id: ListingId,
     /// False when the same ad was there already.
     pub created: bool,
-    /// The fields of the stored ad that were empty and have a value now. Employer,
+    /// The fields of the stored ad that changed: those that were empty and have a value now, a
+    /// description that is longer now, and another last day to apply. Employer,
     /// advertiser, city and pay are left out when they would hide that the job may be one that was
     /// applied to.
     pub filled: Vec<String>,
@@ -421,7 +438,8 @@ impl Op<Env> for ListingAdd {
     const DESCRIPTION: &'static str = "Record a job ad, or see that it is stored already. \
         Call it for every ad you find. The answer shows the job, what was sent for it and other \
         jobs that may be the same. Write what the ad says, as it says it; leave out the rest. \
-        The same ad is stored once, so the call can be repeated.";
+        The same ad is stored once, so the call can be repeated: a longer `description` and another \
+        `closes_on` then replace the stored ones.";
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Optional,
     };

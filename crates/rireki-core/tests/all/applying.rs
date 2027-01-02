@@ -366,7 +366,7 @@ fn a_payload_says_something_and_says_it_right() {
         json!({}),
         json!({"note": " "}),
         file("cv.pdf", "ab"),
-        file("cv.pdf", &"AB".repeat(32)),
+        file("cv.pdf", &"xy".repeat(32)),
         file("C:\\cv.pdf", &hash),
         file("a/cv.pdf", &hash),
         file("", &hash),

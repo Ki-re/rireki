@@ -189,33 +189,64 @@ pub(crate) fn document_for(
 }
 
 /// What the user should know before sending this document.
-pub(crate) fn review_warning(tx: &Tx<'_>, id: DocumentId) -> Result<Option<&'static str>> {
-    let (document, _) = find(tx, id)?;
+pub(crate) fn warnings(tx: &Tx<'_>, id: DocumentId) -> Result<Vec<&'static str>> {
+    let (document, source) = find(tx, id)?;
     let latest: BTreeMap<_, _> = document
         .reviews
         .iter()
         .map(|review| (&review.reviewer, review.verdict))
         .collect();
-    Ok(if latest.is_empty() {
+    let mut warnings = Vec::new();
+    if latest.values().any(|verdict| *verdict == Verdict::Changes) {
+        warnings.push("changes_requested");
+    } else if latest.is_empty() && document.job_id.is_some() {
         // A master is the user's own and needs none.
-        document.job_id.map(|_| "no_review")
-    } else if latest.values().any(|verdict| *verdict == Verdict::Changes) {
-        Some("changes_requested")
-    } else {
-        None
-    })
+        warnings.push("no_review");
+    }
+    // A CV can go out as it is, and with texts of the master. A letter names a company.
+    if document.kind == DocumentKind::CoverLetter {
+        if document.job_id.is_none() {
+            warnings.push("template");
+        } else if document.base_id.is_some()
+            && !kept_slots(&source, &given_slots(tx, id)?)?.is_empty()
+        {
+            warnings.push("kept_slots");
+        }
+    }
+    Ok(warnings)
+}
+
+/// The texts a version was filled with.
+fn given_slots(tx: &Tx<'_>, id: DocumentId) -> Result<BTreeMap<String, String>> {
+    let given: Option<Json<_>> =
+        tx.conn()
+            .query_row("SELECT slots FROM documents WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })?;
+    Ok(given.map(|Json(given)| given).unwrap_or_default())
+}
+
+/// The slots of a filled source that still hold the text of the master.
+fn kept_slots(source: &str, given: &BTreeMap<String, String>) -> Result<Vec<String>> {
+    Ok(Template::parse(source)?
+        .slots()
+        .into_iter()
+        .map(|(name, _)| name.to_owned())
+        .filter(|name| !given.contains_key(name))
+        .collect())
 }
 
 /// Stores a version.
 pub struct DocumentAdd;
 
-/// A master, or a document for a job.
+/// A master, a document for a job, or facts.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentAddInput {
     /// What it is.
     pub kind: DocumentKind,
-    /// The job it is made for. Leave it out for a master: the user's own document.
+    /// The job it is made for. Leave it out for a master: the user's own document. Facts have it
+    /// when they hold for this job only, such as why the user wants it.
     #[serde(default)]
     pub job_id: Option<JobId>,
     /// The name its versions share, such as `english`. Default: the kind.
@@ -225,10 +256,11 @@ pub struct DocumentAddInput {
     /// `base_id`.
     #[serde(default)]
     pub format: Option<Format>,
-    /// The text. Not with `base_id`.
+    /// The text. Not with `base_id`, except for facts: then only the lines to add.
     #[serde(default)]
     pub source: Option<String>,
-    /// For a document for a job: the LaTeX master to fill in.
+    /// For a document for a job: the LaTeX master to fill in. For facts: their newest version, to
+    /// which the lines of `source` are added.
     #[serde(default)]
     pub base_id: Option<DocumentId>,
     /// With `base_id`: new texts for slots of the master, by name. Plain text, in which only
@@ -239,10 +271,10 @@ pub struct DocumentAddInput {
     /// With `base_id`: the blocks of the master to keep, in order. Default: all.
     #[serde(default)]
     pub blocks: Option<Vec<String>>,
-    /// For a master: the user who confirmed it.
+    /// For a master and for facts: the user who confirmed it.
     #[serde(default)]
     pub confirmed_by: Option<String>,
-    /// For a master: the user's own words.
+    /// For a master and for facts: the user's own words.
     #[serde(default)]
     pub quote: Option<String>,
 }
@@ -264,14 +296,93 @@ struct Draft {
     confirmation: Option<(String, String)>,
 }
 
-fn draft(tx: &Tx<'_>, input: &DocumentAddInput) -> Result<Draft> {
-    let confirmation = (&input.confirmed_by, &input.quote);
+/// The text that was sent.
+fn sent_source(input: &DocumentAddInput) -> Result<String> {
+    let source = input.source.clone().unwrap_or_default();
+    if source.trim().is_empty() {
+        return Err(invalid("source", "must not be empty"));
+    }
+    max_chars("source", &source, MAX_SOURCE)?;
+    visible("source", &source)?;
+    Ok(source)
+}
+
+/// Who confirmed it, and in which words.
+fn confirmation(input: &DocumentAddInput) -> Result<Option<(String, String)>> {
+    let given = |text: &Option<String>| text.clone().unwrap_or_default();
+    Ok(Some((
+        required_line("confirmed_by", &given(&input.confirmed_by))?,
+        required_note("quote", &given(&input.quote))?,
+    )))
+}
+
+/// A list of facts: a whole one, or the newest one with more lines. It is no template, whatever it says.
+fn facts(tx: &Tx<'_>, input: &DocumentAddInput, name: &str) -> Result<Draft> {
+    if !input.slots.is_empty() || input.blocks.is_some() {
+        return Err(invalid("slots", "and `blocks` are not for facts"));
+    }
+    let sent = sent_source(input)?;
+    let (format, source) = match input.base_id {
+        None => {
+            let format = input.format;
+            (
+                format.ok_or_else(|| invalid("format", "is required with source"))?,
+                sent,
+            )
+        }
+        Some(base) => {
+            if input.format.is_some() {
+                return Err(invalid("format", "comes from `base_id`"));
+            }
+            let (before, mut source) = find(tx, base)?;
+            let is_newest = before.kind == DocumentKind::Facts
+                && before.job_id == input.job_id
+                && before.name == name
+                && before.version + 1 == next_version(tx, input, name)?;
+            if !is_newest {
+                return Err(invalid(
+                    "base_id",
+                    "must be the newest version of the facts with this name and job",
+                )
+                .with_hint("Find it with `document_list`, and check what it says first."));
+            }
+            if !source.ends_with('\n') {
+                source.push('\n');
+            }
+            source.push_str(&sent);
+            (before.format, source)
+        }
+    };
+    // Of a job, the store keeps LaTeX only from a master.
+    if format == Format::Latex && input.job_id.is_some() {
+        return Err(invalid(
+            "format",
+            "must be text or markdown for facts of a job",
+        ));
+    }
+    Ok(Draft {
+        format,
+        source,
+        confirmation: confirmation(input)?,
+    })
+}
+
+fn next_version(tx: &Tx<'_>, input: &DocumentAddInput, name: &str) -> Result<u32> {
+    Ok(tx.conn().query_row(
+        "SELECT coalesce(max(version), 0) + 1 FROM documents
+         WHERE coalesce(job_id, '') = coalesce(?1, '') AND kind = ?2 AND name = ?3",
+        params![input.job_id, input.kind, name],
+        |row| row.get(0),
+    )?)
+}
+
+fn draft(tx: &Tx<'_>, input: &DocumentAddInput, name: &str) -> Result<Draft> {
+    if input.kind == DocumentKind::Facts {
+        return facts(tx, input, name);
+    }
+    let is_confirmed = input.confirmed_by.is_some() || input.quote.is_some();
     match (input.job_id, input.base_id) {
-        (Some(_), _) if input.kind == DocumentKind::Facts => Err(invalid(
-            "job_id",
-            "is not for facts: they hold for every job",
-        )),
-        (Some(_), _) if confirmation != (&None, &None) => {
+        (Some(_), _) if is_confirmed => {
             Err(invalid("confirmed_by", "and `quote` are for a master only")
                 .with_hint("The user approves a document for a job with `application_approve`."))
         }
@@ -307,12 +418,7 @@ fn draft(tx: &Tx<'_>, input: &DocumentAddInput) -> Result<Draft> {
             let format = input
                 .format
                 .ok_or_else(|| invalid("format", "is required with source"))?;
-            let source = input.source.clone().unwrap_or_default();
-            if source.trim().is_empty() {
-                return Err(invalid("source", "must not be empty"));
-            }
-            max_chars("source", &source, MAX_SOURCE)?;
-            visible("source", &source)?;
+            let source = sent_source(input)?;
             let confirmation = match job {
                 Some(_) if format == Format::Latex => {
                     return Err(invalid("format", "must not be latex without `base_id`").with_hint(
@@ -325,11 +431,7 @@ fn draft(tx: &Tx<'_>, input: &DocumentAddInput) -> Result<Draft> {
                     if format == Format::Latex {
                         Template::parse(&source)?;
                     }
-                    let (by, quote) = confirmation;
-                    Some((
-                        required_line("confirmed_by", by.as_deref().unwrap_or_default())?,
-                        required_note("quote", quote.as_deref().unwrap_or_default())?,
-                    ))
+                    confirmation(input)?
                 }
             };
             Ok(Draft {
@@ -345,7 +447,7 @@ impl Op<Env> for DocumentAdd {
     const NAME: &'static str = "document_add";
     const DESCRIPTION: &'static str = "Store a version of a CV, a cover letter or the user's \
         confirmed facts. A master is the user's own document: add it only with the user's words. \
-        For a job, fill in a LaTeX master with `base_id` and `slots`, or send Markdown or plain \
+        To add facts, send only the new lines with the newest version as `base_id`. For a job, fill in a LaTeX master with `base_id` and `slots`, or send Markdown or plain \
         text. A stored version never changes; add another one. Claim nothing that the master and \
         the facts do not say.";
     const KIND: OpKind = OpKind::Write {
@@ -368,17 +470,13 @@ impl Op<Env> for DocumentAdd {
             format,
             source,
             confirmation,
-        } = draft(tx, input)?;
+        } = draft(tx, input, &name)?;
         max_chars("source", &source, MAX_SOURCE)?;
-        let version: u32 = tx.conn().query_row(
-            "SELECT coalesce(max(version), 0) + 1 FROM documents
-             WHERE coalesce(job_id, '') = coalesce(?1, '') AND kind = ?2 AND name = ?3",
-            params![input.job_id, input.kind, name],
-            |row| row.get(0),
-        )?;
+        let version = next_version(tx, input, &name)?;
         let id: DocumentId = tx.new_id();
         let (confirmed_by, quote) = confirmation.unzip();
-        let filled = input.base_id.map(|_| Json(&input.slots));
+        let is_filled = input.base_id.is_some() && input.kind != DocumentKind::Facts;
+        let filled = is_filled.then_some(Json(&input.slots));
         tx.conn().execute(
             "INSERT INTO documents (id, kind, format, name, version, job_id, base_id, slots,
                blocks, confirmed_by, quote, sha256, actor, created_at, source)
@@ -407,14 +505,10 @@ impl Op<Env> for DocumentAdd {
         };
         let detail = json!({"document_id": id, "kind": input.kind, "version": version});
         event(tx, "document_added", about, &detail)?;
-        let kept_slots = match input.base_id {
-            None => Vec::new(),
-            Some(_) => Template::parse(&source)?
-                .slots()
-                .into_iter()
-                .map(|(name, _)| name.to_owned())
-                .filter(|name| !input.slots.contains_key(name))
-                .collect(),
+        let kept_slots = if is_filled {
+            kept_slots(&source, &input.slots)?
+        } else {
+            Vec::new()
         };
         let (document, _) = find(tx, id)?;
         Ok(DocumentAddOutput {
@@ -472,7 +566,8 @@ impl Op<Env> for DocumentGet {
 
     fn run(tx: &Tx<'_>, input: &DocumentGetInput, (): ()) -> Result<DocumentGetOutput> {
         let (document, source) = find(tx, input.document_id)?;
-        let (slots, blocks) = if document.format == Format::Latex {
+        let is_template = document.format == Format::Latex && document.kind != DocumentKind::Facts;
+        let (slots, blocks) = if is_template {
             let template = Template::parse(&source)?;
             let slot = |(name, text): (&str, &str)| Slot {
                 name: name.to_owned(),
@@ -485,16 +580,11 @@ impl Op<Env> for DocumentGet {
         } else {
             (Vec::new(), Vec::new())
         };
-        let given: Option<Json<BTreeMap<String, String>>> = tx.conn().query_row(
-            "SELECT slots FROM documents WHERE id = ?1",
-            [input.document_id],
-            |row| row.get(0),
-        )?;
         Ok(DocumentGetOutput {
             document,
             slots,
             blocks,
-            given_slots: given.map(|Json(given)| given).unwrap_or_default(),
+            given_slots: given_slots(tx, input.document_id)?,
             source,
         })
     }
