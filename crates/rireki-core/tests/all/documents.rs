@@ -397,9 +397,17 @@ fn facts_grow_and_can_be_for_one_job() {
         json!({"base_id": latest, "slots": {"a": "b"}}),
         json!({"base_id": latest, "quote": null}),
         json!({"format": "text", "job_id": owl.job, "confirmed_by": null}),
+        json!({"format": "latex", "job_id": fox.job}),
     ] {
         store.fails("document_add", input(wrong), "invalid_input");
     }
+    // A list written as LaTeX is no template either.
+    let tex = add(json!({"format": "latex", "name": "tex"}))["document_id"].clone();
+    let more = json!({"base_id": tex, "name": "tex", "source": "%<slot y>"});
+    let tex = add(more)["document_id"].clone();
+    let read = store.ok("document_get", json!({"document_id": tex}));
+    assert_eq!(read["source"], "b \\%<slot x>\n%<slot y>");
+    assert_eq!(read["slots"], json!([]));
     // They are never sent.
     let application = store.begin(&owl.listing);
     let files = json!([{"kind": "other", "name": "x", "sha256": "ab".repeat(32),

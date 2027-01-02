@@ -316,7 +316,7 @@ fn confirmation(input: &DocumentAddInput) -> Result<Option<(String, String)>> {
     )))
 }
 
-/// A list of facts: a whole one, or the newest one with more lines.
+/// A list of facts: a whole one, or the newest one with more lines. It is no template, whatever it says.
 fn facts(tx: &Tx<'_>, input: &DocumentAddInput, name: &str) -> Result<Draft> {
     if !input.slots.is_empty() || input.blocks.is_some() {
         return Err(invalid("slots", "and `blocks` are not for facts"));
@@ -353,8 +353,12 @@ fn facts(tx: &Tx<'_>, input: &DocumentAddInput, name: &str) -> Result<Draft> {
             (before.format, source)
         }
     };
-    if format == Format::Latex {
-        Template::parse(&source)?;
+    // Of a job, the store keeps LaTeX only from a master.
+    if format == Format::Latex && input.job_id.is_some() {
+        return Err(invalid(
+            "format",
+            "must be text or markdown for facts of a job",
+        ));
     }
     Ok(Draft {
         format,
@@ -562,7 +566,8 @@ impl Op<Env> for DocumentGet {
 
     fn run(tx: &Tx<'_>, input: &DocumentGetInput, (): ()) -> Result<DocumentGetOutput> {
         let (document, source) = find(tx, input.document_id)?;
-        let (slots, blocks) = if document.format == Format::Latex {
+        let is_template = document.format == Format::Latex && document.kind != DocumentKind::Facts;
+        let (slots, blocks) = if is_template {
             let template = Template::parse(&source)?;
             let slot = |(name, text): (&str, &str)| Slot {
                 name: name.to_owned(),

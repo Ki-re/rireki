@@ -113,7 +113,8 @@ Call `document_review_add` for each answer, before you judge it, with a new `ide
 **Fact checker.** You cannot overrule a `no`. Either the claim is removed or brought back to what
 the source says, or the user points at a source. Then store that as a fact: `document_add`
 with `kind: facts`, the `name` of the list, its newest version as `base_id`, only the new line as
-`source`, `confirmed_by` and the user's words as `quote`; for facts of this job also the `job_id`. Have a new fact checker read the same document version with the new facts. This is not
+`source`, `confirmed_by` and the user's words as `quote`; for facts of this job also the `job_id`.
+If there is no such list yet, send `format: text` instead of `base_id`. Have a new fact checker read the same document version with the new facts. This is not
 another round.
 
 ## 6. Return

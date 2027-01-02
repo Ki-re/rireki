@@ -320,7 +320,9 @@ fn fill(
     // The first look at an ad is often a teaser.
     set(
         "description",
-        "UPDATE listings SET description = ?2 WHERE id = ?1 AND length(?2) > length(description)",
+        // `length` would stop at a NUL.
+        "UPDATE listings SET description = ?2
+         WHERE id = ?1 AND octet_length(?2) > octet_length(description)",
         &[&ad.description],
     )?;
     set(

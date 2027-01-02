@@ -1,7 +1,7 @@
 //! Copies of the store that the user keeps: a backup and a table.
 
-use std::fs::{self, File};
-use std::io::{self, Write as _};
+use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 
 use dodai::op::{OpKind, Paths};
@@ -33,7 +33,7 @@ fn write<T>(
     }
     let files = &tx.env().files;
     let mut made = None;
-    let written = files.write_dest("path", path, filename, overwrite, |file| {
+    let written = files.write_private_dest("path", path, filename, overwrite, |file| {
         // Only here is the path known to be on a local disk.
         let mut target = Path::new(path).to_owned();
         if target.is_dir() {
@@ -52,21 +52,11 @@ fn write<T>(
         }
         let (content, rest) = make()?;
         made = Some(rest);
-        make_private(file)
-            .and_then(|()| file.write_all(&content))
+        file.write_all(&content)
             .map_err(|error| files.write_failed("path", &error))
     })?;
     let rest = made.ok_or_else(|| Error::internal("a file was written without its content"))?;
     Ok((written.to_string_lossy().into_owned(), rest))
-}
-
-/// Only the user may read a copy of the store. Windows goes by the directory.
-fn make_private(file: &File) -> io::Result<()> {
-    #[cfg(unix)]
-    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-    #[cfg(not(unix))]
-    let _ = file;
-    Ok(())
 }
 
 /// Writes a backup.
