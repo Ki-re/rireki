@@ -168,7 +168,7 @@ session can resolve what it did not send.
 
 | Operation | Kind | Purpose |
 |---|---|---|
-| `job_find` | read | By words, employer, URL or state. First thing to call. Summaries with application state |
+| `job_find` | read | By words, employer, URL or state. Summaries with application state |
 | `job_get` | read | Job, listings (no descriptions), applications, history, candidates |
 | `listing_get` | read | One listing with its description |
 | `listing_add` | write | Add or see again an ad. Returns job, application state and candidates. `job_id` attaches it, with `basis` and note |
@@ -227,8 +227,11 @@ Titles, descriptions, names and notes come from web pages.
   that it never counts as the user's approval.
 - Limits: single-line fields 200 characters, notes and answers 10 000, description 20 000, URLs
   `http`/`https` only, 2 000, document source 200 000. SQL parameters only.
-- Only `store_backup` and `job_export` take a file path, and only for a new file. No operation
-  reaches the network.
+- Only `store_backup` and `job_export` take a file path, and only to write. Dodai's `files` writes it:
+  on a local disk, outside the directory of the store, and over an existing file only with
+  `overwrite`. A path that names another machine is refused before the system looks at it, because
+  Windows would offer that machine the user's sign-in. A drive or mount that the user set up is a
+  path like any other. No operation reaches the network.
 
 ## 10. Adoption
 
@@ -254,7 +257,7 @@ Proposed addition to `~/.agents/GUIDELINES.md` (the user decides whether to add 
 - Store: `RIREKI_HOME`, else `~/.rireki`; one SQLite file, WAL, `synchronous = FULL`. It
   holds private data and stays on the machine.
 - `store_backup` copies one snapshot of it through SQLite, also while others write, checks the copy
-  and never overwrites a file. `job_export` writes a CSV table; a field that a spreadsheet would run
+  and replaces a file only with `overwrite`. `job_export` writes a CSV table; a field that a spreadsheet would run
   as a formula gets an apostrophe in front, because ads are written by strangers.
 - `attention_list` computes what is unfinished, closes soon or has had no news for long. It
   decides nothing: silence is no result, and no state changes with time.
@@ -344,8 +347,9 @@ The tool stores and links; **skills do the writing**. The tool runs no model and
 - A document without a job is a **master**: the user's own LaTeX CV, or a letter template. Adding
   one needs `confirmed_by` and the user's words, since it is the only LaTeX that is trusted.
 - A document for a job is made from a master (`base_id`), or is plain text or Markdown.
-- `facts` is a list of things the user confirmed that the master leaves out. Master and facts are
-  the only sources of claims.
+- `facts` is a list of things the user confirmed that the master leaves out. The CV master and facts
+  are the only sources of claims. A letter template is none: its words were written for other jobs.
+- `document_list` says with `total` how many match, so that a cut is seen and no source is missed.
 - PDFs are not stored: only name and SHA-256 of what was sent. The source text is stored,
   because tailoring needs it and it shows later what a hash cannot.
 
@@ -401,8 +405,9 @@ Each run:
    One that only deletes, rewords or reorders goes to a new fact checker alone; anything more gets
    a second round with new reviewers. There is no third. The fact checker always sees the last
    version.
-5. Build in a new directory holding only the source and the master's own files, with `pdflatex` or
-   `xelatex`, shell escape off and a time limit; look at the pages; hash the PDF;
+5. Build in a new directory holding only the source, written by the tracker with `--out`, and the
+   master's own files, with `pdflatex` or `xelatex`, shell escape off and a time limit; look at the
+   pages and read the text of the PDF, as an employer's software does; hash the PDF;
    `application_prepare`.
 6. The user sees the result, a diff against the master and open findings, then approves.
 

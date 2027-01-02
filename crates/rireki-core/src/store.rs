@@ -25,10 +25,12 @@ const SCHEMA: Schema = Schema {
     migrations: &MIGRATIONS,
 };
 
-/// What the operations need besides the database: nothing. They read no file and reach no network;
-/// a backup and an export write a new one.
+/// What the operations need besides the database: the rules for the files of a backup and an export.
+/// They read no file and reach no network.
 #[derive(Debug)]
-pub struct Env;
+pub struct Env {
+    pub(crate) files: Files,
+}
 
 /// An open store. Open one per thread.
 pub type Rireki = Engine<Env>;
@@ -37,7 +39,7 @@ pub type Tx<'a> = dodai::Tx<'a, Env>;
 
 const DATABASE: &str = "rireki.db";
 
-/// The rules for a file of `--out`.
+/// The rules for a new file: one of `--out`, a backup or an export.
 pub fn files(home: Home) -> Files {
     Files {
         home,
@@ -51,7 +53,10 @@ pub fn files(home: Home) -> Files {
 pub fn open(home: &Home) -> Result<Rireki> {
     home.create()?;
     let database = Database::open(&home.root().join(DATABASE), &SCHEMA)?;
-    Ok(Engine::new(database, Env, ops::registry()))
+    let env = Env {
+        files: files(home.clone()),
+    };
+    Ok(Engine::new(database, env, ops::registry()))
 }
 
 /// What an event is about.
