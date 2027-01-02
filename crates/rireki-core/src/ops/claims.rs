@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use dodai::op::{Idempotency, OpKind};
+use dodai::op::{Idempotency, OpKind, Paths};
 use dodai::validate::invalid;
 use dodai::{Error, Json, Op, Result};
 use rusqlite::params;
@@ -245,6 +245,7 @@ impl Op<Env> for ApplicationBegin {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Required,
     };
+    const PATHS: Paths = Paths::None;
     type Input = ApplicationBeginInput;
     type Output = ApplicationBeginOutput;
     type Prepared = ();
@@ -333,6 +334,7 @@ impl Op<Env> for ApplicationRelease {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Optional,
     };
+    const PATHS: Paths = Paths::None;
     type Input = ApplicationReleaseInput;
     type Output = ApplicationReleaseOutput;
     type Prepared = ();

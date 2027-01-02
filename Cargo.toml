@@ -11,7 +11,7 @@ repository = "https://github.com/Ki-re/rireki"
 publish = false
 
 [workspace.dependencies]
-dodai = { git = "https://github.com/Ki-re/dodai", tag = "v0.1.0" }
+dodai = { git = "https://github.com/Ki-re/dodai", tag = "v0.2.0" }
 # The version that Dodai uses; its types are part of the API.
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 schemars = "1.2"

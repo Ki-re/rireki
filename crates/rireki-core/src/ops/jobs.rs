@@ -1,6 +1,6 @@
 //! Jobs: finding them, reading them and what was concluded about them.
 
-use dodai::op::{Idempotency, OpKind};
+use dodai::op::{Idempotency, OpKind, Paths};
 use dodai::validate::{invalid, line, max_chars};
 use dodai::{Error, Json, Op, Result, text_enum};
 use rusqlite::params;
@@ -72,6 +72,7 @@ impl Op<Env> for JobFind {
         Finding nothing does not mean that an ad is new under another title; `listing_add` \
         compares it with all others.";
     const KIND: OpKind = OpKind::Read;
+    const PATHS: Paths = Paths::None;
     type Input = JobFindInput;
     type Output = JobFindOutput;
     type Prepared = ();
@@ -172,6 +173,7 @@ impl Op<Env> for JobGet {
     const DESCRIPTION: &'static str = "Read one job: its ads, its applications with what was \
         sent, other jobs that may be the same, and its history.";
     const KIND: OpKind = OpKind::Read;
+    const PATHS: Paths = Paths::None;
     type Input = JobGetInput;
     type Output = JobGetOutput;
     type Prepared = ();
@@ -283,6 +285,7 @@ impl Op<Env> for JobUpdate {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Optional,
     };
+    const PATHS: Paths = Paths::None;
     type Input = JobUpdateInput;
     type Output = JobUpdateOutput;
     type Prepared = ();
@@ -397,6 +400,7 @@ impl Op<Env> for JobMarkDistinct {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Optional,
     };
+    const PATHS: Paths = Paths::None;
     type Input = JobMarkDistinctInput;
     type Output = JobMarkDistinctOutput;
     type Prepared = ();
@@ -469,6 +473,7 @@ impl Op<Env> for EmployerAliasSet {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Optional,
     };
+    const PATHS: Paths = Paths::None;
     type Input = EmployerAliasSetInput;
     type Output = EmployerAliasSetOutput;
     type Prepared = ();

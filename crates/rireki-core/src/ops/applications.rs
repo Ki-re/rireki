@@ -1,6 +1,6 @@
 //! Reading applications, and the one place that changes their state.
 
-use dodai::op::OpKind;
+use dodai::op::{OpKind, Paths};
 use dodai::time::Timestamp;
 use dodai::validate::invalid;
 use dodai::{Error, Json, Op, Result};
@@ -363,6 +363,7 @@ impl Op<Env> for ApplicationList {
         unfinished ones: call it after a restart or compaction. Continue a `claimed` one that is \
         yours; for an `unconfirmed` one check the site, then call `application_resolve`.";
     const KIND: OpKind = OpKind::Read;
+    const PATHS: Paths = Paths::None;
     type Input = ApplicationListInput;
     type Output = ApplicationListOutput;
     type Prepared = ();

@@ -1,6 +1,7 @@
 //! Opening the store, and the record of who changed what.
 
 use dodai::database::{Database, Schema};
+use dodai::files::Files;
 use dodai::home::{Home, Place};
 use dodai::{Engine, Result};
 use rusqlite::params;
@@ -34,10 +35,22 @@ pub type Rireki = Engine<Env>;
 /// The transaction an operation runs in.
 pub type Tx<'a> = dodai::Tx<'a, Env>;
 
+const DATABASE: &str = "rireki.db";
+
+/// The rules for a file of `--out`.
+pub fn files(home: Home) -> Files {
+    Files {
+        home,
+        database: DATABASE,
+        temporary: ".rireki-",
+        stand_in: None,
+    }
+}
+
 /// Opens the store in `home` and creates it when there is none.
 pub fn open(home: &Home) -> Result<Rireki> {
     home.create()?;
-    let database = Database::open(&home.root().join("rireki.db"), &SCHEMA)?;
+    let database = Database::open(&home.root().join(DATABASE), &SCHEMA)?;
     Ok(Engine::new(database, Env, ops::registry()))
 }
 
