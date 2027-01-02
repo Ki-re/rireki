@@ -14,7 +14,7 @@ fields are in the tool's schema; otherwise `rireki schema <operation>` prints th
 ## Rules
 
 1. **No application without a claim.** `job_find`, then `application_begin`. If it refuses, do not
-   apply.
+   apply. For an ad that `listing_add` already knew, its answer is the look that `job_find` gives.
 2. **Nothing is sent that the user has not seen.** They approve the exact files, letter and
    answers. A general "apply to all of these" is not an approval of what you prepare later.
 3. **Mark the send before the click.** `application_send_start`, then submit once.
@@ -41,13 +41,13 @@ to an employer only when the user says so.
 
 Record every ad you find, also those the user will not want.
 
-1. `job_find` with the `url`. Known: read it with `job_get` and go on from there.
-   Not known: `job_find` again with a word or two of the title as `query`. The same job may be
-   there from another site.
-2. `listing_add` with what the ad says: `title`, `url`, `employer`, `city`, `description` and so on.
+1. `listing_add` with what the ad says: `title`, `url`, `employer`, `city`, `description` and so on.
    - Put the full text in `description`. The skills for CVs and letters need it.
    - The ad hides the employer: leave `employer` out and put the recruiter in `advertiser`. What you
      work out yourself goes into `job_update` with `basis: inferred`.
+2. `created: false`: the ad was known. Read the job with `job_get` and go on from there.
+   `created: true`: `job_find` with a word or two of the title as `query`. The same job may be
+   there from another site.
 3. Look at `candidates` in the answer: jobs that may be the same one. Compare them, and what your
    search by title found, with `job_get`. The tracker cannot match every ad that hides its employer,
    so an empty list proves nothing. `begin_refusal` is the code with which a claim would fail now.
@@ -112,5 +112,6 @@ distinct to get past one; do it only because it is true.
 - On the command line, send JSON on stdin. Shells change quotes in arguments.
 - Say who you are with `--actor` or `RIREKI_ACTOR`, so that the user can tell sessions apart.
 - The user wants a copy: `store_backup` for a backup, `job_export` for a table in a spreadsheet. Put
-  it where they say; the path is absolute and the file must be new.
+  it where they say: an absolute path on a local disk, or a folder there. Replace an older copy with
+  `overwrite: true` only when they want that.
 - The store holds private data. Do not copy it into a repository, an issue or a public place.

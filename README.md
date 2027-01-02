@@ -57,8 +57,8 @@ An application goes through these steps. Each is refused when the one before is 
 
 | Step | Operation | What it is for |
 |---|---|---|
-| Look | `job_find` | Is the job known? Was it applied to? |
-| Record | `listing_add` | Store the ad, and see what looks like it |
+| Record | `listing_add` | Store the ad, or see that it is known, and what looks like it |
+| Look | `job_find` | Is the job there from another site? Was it applied to? |
 | Claim | `application_begin` | From here no other session can apply |
 | Prepare | `application_prepare` | Exactly what will be sent |
 | Approve | `application_approve` | Your words, for that and nothing else |

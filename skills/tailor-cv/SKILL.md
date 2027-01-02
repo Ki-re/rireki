@@ -28,8 +28,11 @@ a new `idempotency_key`; reuse a key only to retry the identical call.
 
 1. `listing_get` for the ad (`job_get` lists a job's ads). If its text is missing or only a teaser,
    ask the user for the full ad. Do not guess the requirements.
-2. `document_list` with `masters: true`, then `document_get` the CV master and every `facts`
-   document.
+2. The user's own documents: `document_list` with `masters: true`, once for each `kind` you need: `cv`,
+   and `facts` with `limit: 200`. If a `total` is higher than what came back, stop and tell the
+   user: you would miss sources. `document_get` the CV master and every facts document. Leave
+   out a `motive-...` unless the user confirms that the reason is for this job, also when it names
+   the same company.
 3. Choose the master by language. The CV's language is the master's. If the ad is in another
    language and no master matches, ask: send the CV as it is, or have the user approve a master in
    the other one. Never translate claims silently: titles, degrees and skill levels shift.
@@ -75,6 +78,7 @@ Do not:
 - Join two facts into a claim that neither makes.
 - Hide a gap: a point the sources do not answer goes in "unanswered".
 - Repeat keywords or write cliches.
+- Use emoji or symbols such as ✓ or ≥. Write the word: many fonts do not have them.
 
 Slots are plain text: write %, & and accents as themselves. Only **bold** and *italic* work. If a
 slot's text uses other LaTeX commands (a link, \item), leave the slot out.
@@ -132,16 +136,27 @@ Never review your own draft: you would miss again what you missed while writing.
 
 ## 6. Build
 
-1. Make a **new** directory outside any repository. Put in only the unchanged `source` from
-   `document_get` and the master's own files (class, fonts, photo); ask the user where those are.
-2. Build with the master's engine, twice, with a time limit:
-   `timeout 120 pdflatex -no-shell-escape -interaction=nonstopmode -halt-on-error cv.tex`
-   (`xelatex` if it loads `fontspec`; `latexmk` with the same flags is fine).
+1. Make a **new** directory outside any repository. Put in only the stored source and the master's own
+   files (class, fonts, photo); ask the user where those are. Let the tracker write the source, with
+   the full path of the new file:
+   `rireki document_get document_id=<id> --raw source --out <directory>/cv.tex`
+   Never retype it. Without the command line, have a script write the `source` of `document_get`. Then
+   compare the SHA-256 of the file with `document.sha256`, and stop if they differ.
+2. Build with the master's engine, twice:
+   `pdflatex -no-shell-escape -interaction=nonstopmode -halt-on-error cv.tex`
+   (`xelatex` if it loads `fontspec`; `latexmk` with the same flags is fine). With MiKTeX add
+   `--disable-installer`. Stop it after two minutes with the time limit of your own shell tool; the
+   `timeout` of Windows is another command.
 3. Render and **look at every page**: overflow, lone headings, empty bullets. `Missing character`
    in the log means that letters were dropped.
-4. Build the master the same way in its own directory. The CV must not have
+4. Read what a machine reads, because many employers sort CVs by their text: run
+   `pdftotext -enc UTF-8 cv.pdf -` and look for the headings, the dates and the slots. Missing or
+   broken letters ("Prole" for "Profile") come from the fonts of the master. Show the user; often
+   `\usepackage{lmodern}` in the master helps, which they have to approve. If there is no
+   `pdftotext`, say that this was not checked.
+5. Build the master the same way in its own directory. The CV must not have
    more pages than the master.
-5. Name the PDF as it will be uploaded and compute its SHA-256. Do not build again after that: a
+6. Name the PDF as it will be uploaded and compute its SHA-256. Do not build again after that: a
    new build has another hash even when nothing changed.
 
 If the build fails, report it. Never edit the generated LaTeX: the PDF must match what is stored.
@@ -154,7 +169,7 @@ earlier version.
 
 If they want to apply, `application_prepare` needs a claimed application (`application_begin`; a
 refusal there is final for you, report it). In `payload.files` put `kind: cv`, the file `name`,
-the lowercase `sha256` and the `document_id`. Only the latest preparation counts, so one call must
+the `sha256` in lowercase and the `document_id`. Only the latest preparation counts, so one call must
 hold everything that will be sent, including a letter and answers. Pass its `warnings` on.
 
 The skill ends here. Approval and sending follow the tracker's normal flow (`rireki guide`).
