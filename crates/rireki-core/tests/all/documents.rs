@@ -265,3 +265,23 @@ fn a_letter_of_a_job_whose_ads_parted_goes_nowhere() {
         "payload": {"cover_letter": {"document_id": letter}}});
     store.fails("application_prepare", input, "invalid_input");
 }
+
+#[test]
+fn many_facts_do_not_hide_the_cv() {
+    let store = Store::new();
+    let cv = master(&store);
+    for index in 0..60 {
+        store.ok(
+            "document_add",
+            json!({"kind": "facts", "name": format!("f{index}"), "format": "text",
+                "source": "a", "confirmed_by": "Kim Example", "quote": "yes"}),
+        );
+    }
+    let list = |input: Value| store.ok("document_list", input);
+    let all = list(json!({"masters": true}));
+    assert_eq!(all["documents"].as_array().unwrap().len(), 50);
+    assert_eq!(all["total"], 61);
+    let cvs = list(json!({"masters": true, "kind": "cv"}));
+    assert_eq!(cvs["documents"][0]["document_id"], json!(cv));
+    assert_eq!(cvs["total"], 1);
+}
