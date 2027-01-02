@@ -7,4 +7,4 @@ pub mod normalize;
 pub mod ops;
 mod store;
 
-pub use store::{Env, PLACE, Rireki, Tx, open};
+pub use store::{Env, PLACE, Rireki, Tx, files, open};

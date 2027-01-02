@@ -1,6 +1,6 @@
 //! Applications that happened outside, one by one or in bulk with their ads.
 
-use dodai::op::{Idempotency, OpKind};
+use dodai::op::{Idempotency, OpKind, Paths};
 use dodai::validate::{invalid, line};
 use dodai::{Error, Op, Result, text_enum};
 use rusqlite::{OptionalExtension, params};
@@ -246,6 +246,7 @@ impl Op<Env> for ApplicationRecord {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Required,
     };
+    const PATHS: Paths = Paths::None;
     type Input = ApplicationRecordInput;
     type Output = PastReply;
     type Prepared = ();
@@ -330,6 +331,7 @@ impl Op<Env> for Import {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Required,
     };
+    const PATHS: Paths = Paths::None;
     type Input = ImportInput;
     type Output = ImportOutput;
     type Prepared = ();

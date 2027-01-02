@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use dodai::op::OpKind;
+use dodai::op::{OpKind, Paths};
 use dodai::validate::invalid;
 use dodai::{Op, Result};
 use rusqlite::params;
@@ -98,6 +98,7 @@ impl Op<Env> for AttentionList {
         whose ad closes soon, and sent applications without news for long. Call it when the user \
         asks what is open or what to do next. It is no permission to apply or to write to anyone.";
     const KIND: OpKind = OpKind::Read;
+    const PATHS: Paths = Paths::None;
     type Input = AttentionListInput;
     type Output = AttentionListOutput;
     type Prepared = ();

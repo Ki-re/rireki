@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use dodai::op::{Idempotency, OpKind};
+use dodai::op::{Idempotency, OpKind, Paths};
 use dodai::text::hex;
 use dodai::time::Timestamp;
 use dodai::validate::{invalid, max_chars};
@@ -351,6 +351,7 @@ impl Op<Env> for DocumentAdd {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Required,
     };
+    const PATHS: Paths = Paths::None;
     type Input = DocumentAddInput;
     type Output = DocumentAddOutput;
     type Prepared = ();
@@ -464,6 +465,7 @@ impl Op<Env> for DocumentGet {
     const DESCRIPTION: &'static str = "Read one document version with its source, its slots and \
         blocks, and its reviews.";
     const KIND: OpKind = OpKind::Read;
+    const PATHS: Paths = Paths::None;
     type Input = DocumentGetInput;
     type Output = DocumentGetOutput;
     type Prepared = ();
@@ -532,6 +534,7 @@ impl Op<Env> for DocumentList {
         source. `masters: true` lists the newest version of each of the user's own CVs, letter \
         templates and facts.";
     const KIND: OpKind = OpKind::Read;
+    const PATHS: Paths = Paths::None;
     type Input = DocumentListInput;
     type Output = DocumentListOutput;
     type Prepared = ();
@@ -591,6 +594,7 @@ impl Op<Env> for DocumentReviewAdd {
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Required,
     };
+    const PATHS: Paths = Paths::None;
     type Input = DocumentReviewAddInput;
     type Output = DocumentReviewAddOutput;
     type Prepared = ();

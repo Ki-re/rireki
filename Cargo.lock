@@ -126,8 +126,8 @@ dependencies = [
 
 [[package]]
 name = "dodai"
-version = "0.1.0"
-source = "git+https://github.com/Ki-re/dodai?tag=v0.1.0#2a420c1c675d56484fc27f0886fe9119fa2cd9e9"
+version = "0.2.0"
+source = "git+https://github.com/Ki-re/dodai?tag=v0.2.0#88dca204a3d52ea4adfec58bb01aab909f3338ac"
 dependencies = [
  "clap",
  "rusqlite",

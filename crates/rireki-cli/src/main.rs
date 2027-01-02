@@ -5,7 +5,7 @@ mod guide;
 use std::process::ExitCode;
 
 use dodai::cli::{self, Product};
-use rireki_core::{Env, PLACE, open, ops};
+use rireki_core::{Env, PLACE, files, open, ops};
 
 static PRODUCT: Product<Env> = Product {
     name: "rireki",
@@ -17,6 +17,9 @@ static PRODUCT: Product<Env> = Product {
     guide: guide::GUIDE,
     registry: ops::registry,
     open,
+    files,
+    commands: &[],
+    remote: None,
 };
 
 fn main() -> ExitCode {
