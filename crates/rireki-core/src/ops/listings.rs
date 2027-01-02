@@ -317,14 +317,19 @@ fn fill(
             format!("UPDATE listings SET {field} = ?2 WHERE id = ?1 AND {field} = '' AND ?2 <> ''");
         set(field, &sql, &[value])?;
     }
-    // The first look at an ad is often a teaser.
-    set(
-        "description",
-        // `length` would stop at a NUL.
-        "UPDATE listings SET description = ?2
-         WHERE id = ?1 AND octet_length(?2) > octet_length(description)",
-        &[&ad.description],
+    // The first look at an ad is often a teaser. Counted here, because SQLite stops at a NUL.
+    let stored: String = tx.conn().query_row(
+        "SELECT description FROM listings WHERE id = ?1",
+        [listing],
+        |row| row.get(0),
     )?;
+    if ad.description.chars().count() > stored.chars().count() {
+        set(
+            "description",
+            "UPDATE listings SET description = ?2 WHERE id = ?1",
+            &[&ad.description],
+        )?;
+    }
     set(
         "city",
         "UPDATE listings SET city = ?2, city_key = ?3 WHERE id = ?1 AND city = '' AND ?2 <> ''",

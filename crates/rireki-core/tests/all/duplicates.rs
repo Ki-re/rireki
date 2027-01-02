@@ -225,12 +225,21 @@ fn the_full_text_and_a_new_last_day_replace_the_old_ones() {
         assert_eq!(listing["description"], description);
         assert_eq!(listing["closes_on"], closes);
     }
-    // A character at which C ends a text does not make it short.
+    // Characters count, not bytes, and one at which C ends a text does not make it short.
     let other =
         |text: &str| json!({"title": "Baker", "url": "https://example.com/2", "description": text});
     let second = store.ad(other("A\u{0} long text"));
     let output = store.ok("listing_add", other("AB"));
     assert_eq!(output["filled"], json!([]), "{}", second.listing);
+    let third =
+        |text: &str| json!({"title": "Baker", "url": "https://example.com/3", "description": text});
+    store.ad(third("Baker"));
+    for (text, filled) in [
+        ("日本", json!([])),
+        ("日本のパン屋", json!(["description"])),
+    ] {
+        assert_eq!(store.ok("listing_add", third(text))["filled"], filled);
+    }
     // The history says what changed, not the text.
     let job = store
         .ok("job_get", json!({"job_id": first.job}))

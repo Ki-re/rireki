@@ -126,8 +126,8 @@ dependencies = [
 
 [[package]]
 name = "dodai"
-version = "0.2.0"
-source = "git+https://github.com/Ki-re/dodai?tag=v0.2.0#88dca204a3d52ea4adfec58bb01aab909f3338ac"
+version = "0.2.1"
+source = "git+https://github.com/Ki-re/dodai?tag=v0.2.1#b5e65fe2942cfeda32a205254b602e4da1476d28"
 dependencies = [
  "clap",
  "rusqlite",
@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "rireki-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dodai",
  "rireki-core",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "rireki-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dodai",
  "rusqlite",
