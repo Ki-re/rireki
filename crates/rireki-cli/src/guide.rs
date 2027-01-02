@@ -19,7 +19,7 @@ and a new approval.
 Never submit again to find out.
 - Record an application the user made by hand with `application_record`, and answers with \
 `application_outcome`.
-- `attention_list` shows what is open, closes soon or has had no news for long.
+- `attention_list` shows what is open, interviews to come, what closes soon or has had no news.
 - CVs and letters are stored with `document_add`. Claim nothing that the user's master and facts \
 do not say.
 - Some writes require an `idempotency_key`: a new unique one for each new request, the same one \
@@ -58,8 +58,8 @@ To settle it as not_submitted, the user has to confirm that no other session is 
 
 What to do next
 
-attention_list shows unfinished applications, jobs whose ad closes soon and applications without \
-news for long. It is no permission to apply or to write to anyone.
+attention_list shows unfinished applications, interviews to come, jobs whose ad closes soon, \
+applications without news for long, and open jobs that may be the same as one applied to. It is no permission to apply or to write to anyone.
 
 Copies
 
@@ -77,6 +77,8 @@ Command line
   rireki <operation> key=value ...        call one; the result is JSON on stdout
   rireki <operation> --json -             read the input object from stdin
   rireki <operation> --json-file <file>   read the input object from a file
+  rireki <operation> --field-file <field>=<file>
+                                          give a field the exact text of a file
   rireki batch                            one call per line of stdin
   rireki mcp                              serve the operations as MCP tools
 

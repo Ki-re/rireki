@@ -29,9 +29,14 @@ Helped move the booking system to PostgreSQL.
 - Change nothing but markers and the line breaks they need. Build both versions and compare the
   pages to prove it.
 
-Show the diff and ask for approval. Then store the full marked source. Have a script read the file and
-write the input, and pass that with `--json-file`; do not retype it. The `document.sha256` of the answer
-has to be the SHA-256 of the file. `document_add` takes it with `kind: cv`,
+Show the diff and ask for approval. Then store the full marked source. Never retype it, also not when it
+had its markers already: let the command line read the file, with the other fields on stdin:
+
+`rireki document_add --json - --field-file source=<file> --idempotency-key <key>`
+
+The `document.sha256` of the answer has to be the SHA-256 of the file. Do not send a
+master over MCP: a version never changes, and a typing error would stay in it. Without the command
+line, leave the file for a session that has it. `document_add` takes it with `kind: cv`,
 `format: latex`, a `name` that tells the language such as `english`, no `job_id`, `confirmed_by`
 (the user) and `quote` (their own words, not your summary). If they decline, do not ask again: the
 unmarked CV can be sent as it is, but not tailored.

@@ -158,6 +158,11 @@ impl Outcome {
     pub fn is_final(self) -> bool {
         matches!(self, Self::Rejected | Self::Withdrawn | Self::Closed)
     }
+
+    /// Whether its day can be one that is still to come.
+    pub fn is_meeting(self) -> bool {
+        matches!(self, Self::Screening | Self::Interview)
+    }
 }
 
 /// A day, written `2026-12-24`.

@@ -125,8 +125,8 @@ rireki application_release application_id=<application-id> reason="only a try"
 rireki application_list
 ```
 
-See what needs attention: unfinished applications, jobs that close soon, and applications without
-news for two weeks:
+See what needs attention: unfinished applications, interviews to come, jobs that close soon,
+applications without news for two weeks, and possible duplicates:
 
 ```sh
 rireki attention_list --pretty
@@ -143,7 +143,7 @@ directories into your agent's skill directory, for example `~/.claude/skills`:
 |---|---|
 | [`use-rireki`](skills/use-rireki/SKILL.md) | Records ads and applications and follows the claim flow. The guide for every agent |
 | [`tailor-cv`](skills/tailor-cv/SKILL.md) | Adapts your LaTeX CV to one job, from what it and your confirmed facts say |
-| [`write-cover-letter`](skills/write-cover-letter/SKILL.md) | Writes one letter for one job, in the language of the ad |
+| [`write-cover-letter`](skills/write-cover-letter/SKILL.md) | Writes one letter for one job, in the language of the ad. Has a plain LaTeX template |
 | [`review-application`](skills/review-application/SKILL.md) | Four fresh readers check a CV or letter: recruiter, hiring manager, editor and fact checker |
 
 Copy all four: they hand over to each other. Building the PDF needs a LaTeX installation.

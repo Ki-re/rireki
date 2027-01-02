@@ -164,7 +164,10 @@ whether it went out, with date, evidence and result if known.
 session can resolve what it did not send.
 
 **Results:** `application_outcome` appends `viewed`, `screening`, `interview`, `offer`,
-`rejected`, `withdrawn` or `closed`, with a date and note. The latest is the current one.
+`rejected`, `withdrawn` or `closed`, with a date and note. The latest is the current one. The date of a
+`screening` or an `interview` is the day it takes place and can be up to a year ahead; any other date
+of an application is refused when it is in the future. `moved_from` names the day that a moved or
+cancelled one was planned for, which then no longer counts.
 
 ## 8. Operations
 
@@ -179,7 +182,7 @@ session can resolve what it did not send.
 | `job_update` | write | Employer and basis, disposition |
 | `job_mark_distinct` | write | These two are different jobs (or undo) |
 | `employer_alias_set` | write | Add or remove a name of an employer |
-| `application_begin` | write, key | Claim |
+| `application_begin` | write, key | Claim. Warns with `ad_closed` when the last day of the ad has passed |
 | `application_prepare` | write, key | Record the payload |
 | `application_approve` | write, key | Record the approval |
 | `application_send_start` | write, no key | Mark before the click; returns the attempt |
@@ -187,7 +190,7 @@ session can resolve what it did not send.
 | `application_release` | write | Give up a claim |
 | `application_record` | write, key | One past application |
 | `application_outcome` | write, key | Result |
-| `application_list` | read | By state; `claimed` and `unconfirmed` are what to resume |
+| `application_list` | read | By state; `claimed` and `unconfirmed` are what to resume. Says which `states` it looked at |
 | `document_add` | write, key | A new version: a master with its source and the user's words, or a document for a job from `base_id`, `slots` and `blocks`, or as plain text. Facts: a whole list, or new lines for the newest version |
 | `document_get` | read | One version with its source and reviews |
 | `document_list` | read | By kind or job; no sources |
@@ -261,7 +264,8 @@ Proposed addition to `~/.agents/GUIDELINES.md` (the user decides whether to add 
 - `store_backup` copies one snapshot of it through SQLite, also while others write, checks the copy
   and replaces a file only with `overwrite`. `job_export` writes a CSV table; a field that a spreadsheet would run
   as a formula gets an apostrophe in front, because ads are written by strangers.
-- `attention_list` computes what is unfinished, closes soon or has had no news for long. It
+- `attention_list` computes what is unfinished, which interviews are to come, what closes soon or has had
+  no news for long, and which open jobs a claim would refuse as a possible duplicate. It
   decides nothing: silence is no result, and no state changes with time.
 - `--actor` or `RIREKI_ACTOR`, else the MCP client name, is recorded on every event.
 
@@ -397,7 +401,8 @@ Each run:
 1. The lead reads the job (`listing_get`), master and facts, and picks the three to five points
    of the ad that the user can really answer. Gaps are told to the user, not papered over.
 2. A **drafting subagent** writes the slots, or the letter, from those and nothing else.
-3. **Fresh reviewers**, in parallel. None sees the drafter's reasoning or another's review.
+3. **Fresh reviewers**, in parallel. None sees the drafter's reasoning or another's review. Each reads
+   its prompt and the texts from files that the lead wrote once, so that nothing is shortened.
 
    | Reviewer | Tone | Asks |
    |---|---|---|

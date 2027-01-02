@@ -17,7 +17,7 @@ use crate::model::{
     Origin, Outcome, PreparationId, code, optional_note, required_line, required_note,
 };
 use crate::normalize::visible;
-use crate::ops::applications::{Application, set_state, wrong_state};
+use crate::ops::applications::{Application, check_day, set_state, wrong_state};
 use crate::ops::claims::{Purpose, clear};
 use crate::ops::documents::{DocumentKind, document_for, warnings};
 use crate::store::{Env, Tx, event};
@@ -633,10 +633,15 @@ pub struct ApplicationOutcomeInput {
     pub application_id: ApplicationId,
     /// What came back.
     pub result: Outcome,
-    /// The day, when known.
+    /// The day, when known. Of an `interview` or `screening` the day it takes place, which can be
+    /// one to come: `attention_list` then shows it. Of anything else the day it happened.
     #[serde(default)]
     pub on: Option<Day>,
-    /// A note, such as what the mail said.
+    /// The day an `interview` or `screening` was planned for, when it was moved or called off. That day
+    /// then no longer counts. Without a new day, leave `on` out.
+    #[serde(default)]
+    pub moved_from: Option<Day>,
+    /// A note, such as what the mail said, or the hour and place of an interview.
     #[serde(default)]
     pub note: Option<String>,
 }
@@ -656,7 +661,7 @@ impl Op<Env> for ApplicationOutcome {
     const NAME: &'static str = "application_outcome";
     const DESCRIPTION: &'static str = "Record what came back for a submitted application: viewed, \
         screening, interview, offer, rejected, withdrawn or closed. The latest one is the current \
-        result; add another to correct it.";
+        result; add another to correct it. For an interview to come, give its day in `on`.";
     const KIND: OpKind = PREPARE;
     const PATHS: Paths = Paths::None;
     type Input = ApplicationOutcomeInput;
@@ -673,7 +678,12 @@ impl Op<Env> for ApplicationOutcome {
         if application.state != ApplicationState::Submitted {
             return Err(wrong_state(tx, &application, "record a result"));
         }
-        add_outcome(tx, &application, input.result, input.on, &note)?;
+        check_day(tx, "on", input.on, Some(input.result))?;
+        if let Some(day) = input.moved_from {
+            check_planned(tx, &application, input.result, day)?;
+        }
+        let days = (input.on, input.moved_from);
+        add_outcome(tx, &application, input.result, days, &note)?;
         Ok(ApplicationOutcomeOutput {
             application_id: application.id,
             job_id: application.job,
@@ -682,12 +692,36 @@ impl Op<Env> for ApplicationOutcome {
     }
 }
 
-/// Appends a result.
+/// Fails unless a meeting of this application was recorded for the day.
+fn check_planned(tx: &Tx<'_>, application: &Application, result: Outcome, day: Day) -> Result<()> {
+    if !result.is_meeting() {
+        return Err(invalid(
+            "moved_from",
+            "needs the result `interview` or `screening`",
+        ));
+    }
+    let is_known: bool = tx.conn().query_row(
+        "SELECT EXISTS (SELECT 1 FROM outcomes WHERE application_id = ?1 AND on_date = ?2
+           AND result IN ('interview', 'screening'))",
+        params![application.id, day],
+        |row| row.get(0),
+    )?;
+    if is_known {
+        return Ok(());
+    }
+    Err(invalid(
+        "moved_from",
+        "must be the day of an interview or screening that was recorded for this application",
+    )
+    .with_hint("Read them with `job_get`."))
+}
+
+/// Appends a result with its day, and the day that it was planned for before.
 pub(crate) fn add_outcome(
     tx: &Tx<'_>,
     application: &Application,
     result: Outcome,
-    on: Option<Day>,
+    (on, moved_from): (Option<Day>, Option<Day>),
     note: &str,
 ) -> Result<()> {
     tx.conn().execute(
@@ -695,6 +729,7 @@ pub(crate) fn add_outcome(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![application.id, result, on, note, tx.actor(), tx.now()],
     )?;
-    let detail = json!({"result": result, "on": on});
+    // `attention_list` reads `moved_from` here.
+    let detail = json!({"result": result, "on": on, "moved_from": moved_from});
     event(tx, "outcome_recorded", application.about(), &detail)
 }

@@ -1,0 +1,53 @@
+% A plain letter on A4, for pdflatex, in any language with Latin letters. Before it is stored, put in
+% the user's own name and contact details.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.8em}
+\pagestyle{empty}
+\begin{document}
+% No word is divided, so no language has to be set.
+\raggedright
+\hyphenpenalty=10000
+\begin{flushright}
+\textbf{Kim Example}\\
+1 Example Street, Exampleton\\
+kim@example.com
+\end{flushright}
+
+{\setlength{\parskip}{0pt}
+%<slot letter.recipient>
+The company, the contact and the address, with an empty line between the lines
+%</slot>
+\par}
+
+\begin{flushright}
+%<slot letter.date>
+Place and date
+%</slot>
+\end{flushright}
+
+{\bfseries
+%<slot letter.subject>
+The job and its reference number
+%</slot>
+\par}
+
+%<slot letter.opening>
+The salutation
+%</slot>
+
+%<slot letter.body>
+The text, with an empty line between paragraphs
+%</slot>
+
+%<slot letter.closing>
+The closing words
+%</slot>
+
+\vspace{1.5em}
+Kim Example
+\end{document}

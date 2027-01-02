@@ -13,7 +13,7 @@ use crate::model::{
     ApplicationId, ApplicationState, AttemptId, AttemptResult, Candidate, Day, ListingId, Outcome,
     optional_note, required_note,
 };
-use crate::ops::applications::{Application, set_state};
+use crate::ops::applications::{Application, check_day, set_state};
 use crate::ops::listings::{ListingInput, job_of, save};
 use crate::ops::sending::{add_outcome, settle};
 use crate::store::{Env, Tx, event};
@@ -45,7 +45,7 @@ pub struct PastApplication {
     /// The latest result, when known.
     #[serde(default)]
     pub result: Option<Outcome>,
-    /// The day of the result.
+    /// The day of the result. Of an interview or a screening the day it takes place.
     #[serde(default)]
     pub result_on: Option<Day>,
     /// Identifies this application in its source, so that it is recorded once. Default: the
@@ -94,6 +94,8 @@ fn record(tx: &Tx<'_>, listing: ListingId, past: &PastApplication) -> Result<Pas
         return Err(invalid("result", "needs the state `submitted`")
             .with_hint("An answer shows that it was sent."));
     }
+    check_day(tx, "on", past.on, None)?;
+    check_day(tx, "result_on", past.result_on, past.result)?;
     let key = match past.history_key.as_deref().map(str::trim) {
         Some("") | None => {
             let day = past.on.map(|day| day.to_string()).unwrap_or_default();
@@ -160,7 +162,7 @@ fn record(tx: &Tx<'_>, listing: ListingId, past: &PastApplication) -> Result<Pas
     if let Some(result) = past.result
         && !has_outcome
     {
-        add_outcome(tx, &application, result, past.result_on, "")?;
+        add_outcome(tx, &application, result, (past.result_on, None), "")?;
         if action == PastAction::Unchanged {
             action = PastAction::Updated;
         }

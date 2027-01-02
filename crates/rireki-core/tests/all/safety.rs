@@ -164,7 +164,7 @@ fn no_error_repeats_a_text_that_was_sent_or_stored() {
         "application_release": {"application_id": id, "reason": "a"},
         "application_record": {"listing_id": id, "application": past},
         "application_outcome": {"application_id": application, "result": "viewed",
-            "on": "2026-01-01", "note": "a"},
+            "on": "2026-01-01", "moved_from": "2026-01-01", "note": "a"},
         "application_list": {"state": "claimed", "limit": 1},
         "attention_list": {"closing_within_days": 1, "silent_for_days": 1, "limit": 1},
         "document_add": {"kind": "cv", "job_id": stored.job, "name": "a", "format": "text",
