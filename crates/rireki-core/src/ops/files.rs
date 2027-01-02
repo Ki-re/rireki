@@ -1,14 +1,14 @@
 //! Copies of the store that the user keeps: a backup and a table.
 
 use std::fs::{self, File};
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::Path;
 
 use dodai::op::{OpKind, Paths};
 use dodai::validate::invalid;
 use dodai::{Error, Op, Result};
-use rusqlite::Connection;
 use rusqlite::backup::{Backup, StepResult};
+use rusqlite::{Connection, MAIN_DB};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -16,56 +16,57 @@ use crate::board::Board;
 use crate::model::{Day, ListingId};
 use crate::store::{Env, Tx};
 
-/// Creates the file, which must not exist, and lets `fill` write it. A failure leaves none behind.
-fn create<T>(path: &str, fill: impl FnOnce(File, &Path) -> Result<T>) -> Result<T> {
-    let path = Path::new(path);
-    if !path.is_absolute() {
-        return Err(invalid("path", "must be an absolute path"));
-    }
-    // Windows drops dots and spaces at the end and has no capitals in names.
-    let path = &std::path::absolute(path).map_err(|error| failed(&error))?;
-    let name = path.to_string_lossy();
-    // SQLite takes files with these endings for parts of the database next to them: it would delete
-    // what is there, or a new file with such a name.
+/// Writes what `make` gives to the file `path`, or to `filename` in the directory `path`. Returns
+/// where it is and what else `make` gives.
+fn write<T>(
+    tx: &Tx<'_>,
+    path: &str,
+    filename: &str,
+    overwrite: bool,
+    make: impl FnOnce() -> Result<(Vec<u8>, T)>,
+) -> Result<(String, T)> {
+    // SQLite takes files with these endings for parts of the database next to them.
     let parts = ["-journal", "-wal", "-shm"];
-    if parts
-        .iter()
-        .any(|part| name.to_ascii_lowercase().ends_with(part))
-    {
+    let lower = path.to_ascii_lowercase();
+    if parts.iter().any(|part| lower.ends_with(part)) {
         return Err(invalid("path", "must not end like a part of a database"));
     }
-    for part in parts {
-        if fs::symlink_metadata(format!("{name}{part}")).is_ok() {
-            return Err(Error::conflict(
-                "file_exists",
-                format!("there is a file already whose name is `path` with `{part}`"),
-            )
-            .with_hint("It may hold data of a database. Choose another name."));
+    let files = &tx.env().files;
+    let mut made = None;
+    let written = files.write_dest("path", path, filename, overwrite, |file| {
+        // Only here is the path known to be on a local disk.
+        let mut target = Path::new(path).to_owned();
+        if target.is_dir() {
+            target.push(filename);
         }
-    }
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let file = options.open(path).map_err(|error| match error.kind() {
-        std::io::ErrorKind::AlreadyExists => {
-            Error::conflict("file_exists", "there is a file at `path` already")
-                .with_hint("Nothing is overwritten. Choose another name.")
+        for part in parts {
+            let mut beside = target.clone().into_os_string();
+            beside.push(part);
+            if fs::symlink_metadata(beside).is_ok() {
+                return Err(Error::conflict(
+                    "file_exists",
+                    format!("there is a file already whose name is that of `path` with `{part}`"),
+                )
+                .with_hint("It may hold data of a database. Choose another name."));
+            }
         }
-        _ => failed(&error),
+        let (content, rest) = make()?;
+        made = Some(rest);
+        make_private(file)
+            .and_then(|()| file.write_all(&content))
+            .map_err(|error| files.write_failed("path", &error))
     })?;
-    let filled = fill(file, path);
-    if filled.is_err() {
-        // The first error says more than one about the cleanup.
-        let _ = fs::remove_file(path);
-    }
-    filled
+    let rest = made.ok_or_else(|| Error::internal("a file was written without its content"))?;
+    Ok((written.to_string_lossy().into_owned(), rest))
 }
 
-/// Names no path: an error does not repeat what was sent.
-fn failed(error: &std::io::Error) -> Error {
-    Error::io(format!("cannot write the file at `path`: {error}"))
-        .with_hint("Check that its directory exists and can be written to.")
+/// Only the user may read a copy of the store. Windows goes by the directory.
+fn make_private(file: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
 }
 
 /// Writes a backup.
@@ -75,14 +76,19 @@ pub struct StoreBackup;
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StoreBackupInput {
-    /// The absolute path of the new file, such as `/backups/rireki-2026-12-24.db`. Its directory
-    /// has to exist, the file must not.
+    /// The absolute path of the new file on a local disk, such as `/backups/rireki-2026-12-24.db`,
+    /// or of a directory for `rireki-backup.db`. The directory has to exist.
     pub path: String,
+    /// Replace a file that is there.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 /// What the backup holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StoreBackupOutput {
+    /// Where it is.
+    pub path: String,
     /// Its size.
     pub bytes: u64,
     /// The jobs in it.
@@ -103,45 +109,42 @@ impl Op<Env> for StoreBackup {
     type Prepared = ();
 
     fn run(tx: &Tx<'_>, input: &StoreBackupInput, (): ()) -> Result<StoreBackupOutput> {
-        create(&input.path, |file, path| {
-            drop(file);
-            let (jobs, applications) = copy(tx, path).map_err(|error| match error {
-                // The text of an error on opening has the path.
-                rusqlite::Error::SqliteFailure(code, _) => {
-                    Error::io(format!("cannot write the backup: {code}"))
-                }
-                _ => Error::io("cannot write the backup"),
+        let (path, (bytes, jobs, applications)) =
+            write(tx, &input.path, "rireki-backup.db", input.overwrite, || {
+                let (content, jobs, applications) =
+                    copy(tx).map_err(|_| Error::io("cannot copy the store for the backup"))?;
+                let bytes = content.len() as u64;
+                Ok((content, (bytes, jobs, applications)))
             })?;
-            let bytes = fs::metadata(path).map_err(|error| failed(&error))?.len();
-            Ok(StoreBackupOutput {
-                bytes,
-                jobs,
-                applications,
-            })
+        Ok(StoreBackupOutput {
+            path,
+            bytes,
+            jobs,
+            applications,
         })
     }
 }
 
 /// Copies what this transaction sees, and reads the copy.
-fn copy(tx: &Tx<'_>, path: &Path) -> rusqlite::Result<(u32, u32)> {
-    let mut target = Connection::open(path)?;
-    // All pages in one step. Nothing can lock a new file or what this transaction reads.
+// ponytail: the copy is in memory, because SQLite opens no file handle. Stores are a few megabytes.
+fn copy(tx: &Tx<'_>) -> rusqlite::Result<(Vec<u8>, u32, u32)> {
+    let mut target = Connection::open_in_memory()?;
+    // All pages in one step. Nothing can lock a new database or what this transaction reads.
     if Backup::new(tx.conn(), &mut target)?.step(-1)? != StepResult::Done {
         return Err(rusqlite::Error::InvalidQuery);
     }
-    // One file, without the two that the WAL mode of the store would put next to it.
-    target.pragma_update_and_check(None, "journal_mode", "DELETE", |_| Ok(()))?;
     target.query_row("PRAGMA quick_check", [], |row| {
         match row.get::<_, String>(0)?.as_str() {
             "ok" => Ok(()),
             _ => Err(rusqlite::Error::InvalidQuery),
         }
     })?;
-    target.query_row(
+    let (jobs, applications) = target.query_row(
         "SELECT (SELECT count(*) FROM jobs), (SELECT count(*) FROM applications)",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
-    )
+    )?;
+    Ok((target.serialize(MAIN_DB)?.to_vec(), jobs, applications))
 }
 
 /// Writes a table of the jobs.
@@ -151,14 +154,19 @@ pub struct JobExport;
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JobExportInput {
-    /// The absolute path of the new CSV file, such as `/home/me/jobs.csv`. Its directory has to
-    /// exist, the file must not.
+    /// The absolute path of the new CSV file on a local disk, such as `/home/me/jobs.csv`, or of a
+    /// directory for `rireki-jobs.csv`. The directory has to exist.
     pub path: String,
+    /// Replace a file that is there.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 /// What the table holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct JobExportOutput {
+    /// Where it is.
+    pub path: String,
     /// Its rows, without the header.
     pub rows: u32,
 }
@@ -180,13 +188,11 @@ impl Op<Env> for JobExport {
     type Prepared = ();
 
     fn run(tx: &Tx<'_>, input: &JobExportInput, (): ()) -> Result<JobExportOutput> {
-        let (table, rows) = table(tx)?;
-        create(&input.path, |mut file, _| {
-            file.write_all(table.as_bytes())
-                .and_then(|()| file.sync_all())
-                .map_err(|error| failed(&error))
+        let (path, rows) = write(tx, &input.path, "rireki-jobs.csv", input.overwrite, || {
+            let (table, rows) = table(tx)?;
+            Ok((table.into_bytes(), rows))
         })?;
-        Ok(JobExportOutput { rows })
+        Ok(JobExportOutput { path, rows })
     }
 }
 

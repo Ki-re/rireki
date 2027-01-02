@@ -174,8 +174,8 @@ fn no_error_repeats_a_text_that_was_sent_or_stored() {
         "document_list": {"kind": "cv", "job_id": stored.job, "masters": false, "limit": 1},
         "document_review_add": {"document_id": id, "reviewer": "a", "verdict": "pass",
             "findings": "a"},
-        "job_export": {"path": "a"},
-        "store_backup": {"path": "a"},
+        "job_export": {"path": "a", "overwrite": false},
+        "store_backup": {"path": "a", "overwrite": false},
     });
     let mut errors = 0;
     for operation in ops::registry().iter() {

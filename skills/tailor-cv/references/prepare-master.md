@@ -29,7 +29,9 @@ Helped move the booking system to PostgreSQL.
 - Change nothing but markers and the line breaks they need. Build both versions and compare the
   pages to prove it.
 
-Show the diff and ask for approval. Then `document_add` the full marked source with `kind: cv`,
+Show the diff and ask for approval. Then store the full marked source. Have a script read the file and
+write the input, and pass that with `--json-file`; do not retype it. The `document.sha256` of the answer
+has to be the SHA-256 of the file. `document_add` takes it with `kind: cv`,
 `format: latex`, a `name` that tells the language such as `english`, no `job_id`, `confirmed_by`
 (the user) and `quote` (their own words, not your summary). If they decline, do not ask again: the
 unmarked CV can be sent as it is, but not tailored.

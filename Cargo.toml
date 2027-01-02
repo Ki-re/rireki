@@ -13,7 +13,7 @@ publish = false
 [workspace.dependencies]
 dodai = { git = "https://github.com/Ki-re/dodai", tag = "v0.2.0" }
 # The version that Dodai uses; its types are part of the API.
-rusqlite = { version = "0.44", features = ["backup", "bundled"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "serialize"] }
 schemars = "1.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }

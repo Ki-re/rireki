@@ -30,6 +30,11 @@ fn a_backup_of_a_store_in_use_is_a_whole_store() {
         (&json!(1), &json!(1))
     );
     assert_eq!(output["bytes"], fs::metadata(&path).unwrap().len());
+    let check =
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0));
+    assert_eq!(check.unwrap(), "ok");
     let files = || fs::read_dir(other.path()).unwrap().count();
     assert_eq!(files(), 1);
     #[cfg(unix)]
@@ -83,7 +88,58 @@ fn no_file_is_overwritten_and_a_failure_leaves_none() {
         store.fails("store_backup", json!({"path": path}), "invalid_input");
     }
     let own = store.home.path().join("rireki.db");
-    store.fails("store_backup", json!({"path": own}), "conflict");
+    store.fails(
+        "store_backup",
+        json!({"path": own, "overwrite": true}),
+        "invalid_input",
+    );
+}
+
+#[test]
+fn a_file_is_replaced_only_when_asked_and_a_directory_gets_a_name() {
+    let store = Store::new();
+    store.plain_ad("owl");
+    let directory = TestHome::new();
+    for (op, name) in [
+        ("store_backup", "rireki-backup.db"),
+        ("job_export", "rireki-jobs.csv"),
+    ] {
+        let path = directory.path().join(name);
+        fs::write(&path, "mine").unwrap();
+        let input = json!({"path": directory.path()});
+        store.fails(op, input, "conflict");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+        let input = json!({"path": directory.path(), "overwrite": true});
+        let output = store.ok(op, input);
+        assert_eq!(output["path"], json!(path));
+        assert!(fs::metadata(&path).unwrap().len() > 100);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+}
+
+/// Windows would offer the sign-in of the user to the host as soon as it looks at such a path.
+#[cfg(windows)]
+#[test]
+fn no_file_is_written_to_another_machine() {
+    let store = Store::new();
+    for path in [
+        r"\\127.0.0.1\SECRET\x.db",
+        "//127.0.0.1/SECRET/x.db",
+        r"\\?\UNC\127.0.0.1\SECRET\x.db",
+        r"\\.\pipe\SECRET",
+    ] {
+        for op in ["store_backup", "job_export"] {
+            let error = json!(store.fails(op, json!({"path": path}), "invalid_input"));
+            let error = error.to_string();
+            assert!(error.contains("local disk"), "{error}");
+            assert!(!error.contains("SECRET"), "{error}");
+        }
+    }
 }
 
 #[test]

@@ -526,6 +526,8 @@ pub struct DocumentListInput {
 pub struct DocumentListOutput {
     /// The newest first, without their source.
     pub documents: Vec<Document>,
+    /// How many match. When it is more than were returned, raise `limit` or ask for less.
+    pub total: u32,
 }
 
 impl Op<Env> for DocumentList {
@@ -541,14 +543,19 @@ impl Op<Env> for DocumentList {
 
     fn run(tx: &Tx<'_>, input: &DocumentListInput, (): ()) -> Result<DocumentListOutput> {
         check_limit(input.limit)?;
-        let mut query = tx.conn().prepare_cached(&format!(
-            "SELECT {COLUMNS} FROM documents
+        let matching = "FROM documents
              WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR job_id = ?2)
                AND (NOT ?3 OR (job_id IS NULL AND NOT EXISTS (
                  SELECT 1 FROM documents AS later
                  WHERE later.job_id IS NULL AND later.kind = documents.kind
-                   AND later.name = documents.name AND later.version > documents.version)))
-             ORDER BY seq DESC LIMIT ?4"
+                   AND later.name = documents.name AND later.version > documents.version)))";
+        let total = tx.conn().query_row(
+            &format!("SELECT count(*) {matching}"),
+            params![input.kind, input.job_id, input.masters],
+            |row| row.get(0),
+        )?;
+        let mut query = tx.conn().prepare_cached(&format!(
+            "SELECT {COLUMNS} {matching} ORDER BY seq DESC LIMIT ?4"
         ))?;
         let rows = query.query_map(
             params![input.kind, input.job_id, input.masters, input.limit],
@@ -558,7 +565,7 @@ impl Op<Env> for DocumentList {
         for document in &mut documents {
             document.reviews = reviews(tx, document.document_id)?;
         }
-        Ok(DocumentListOutput { documents })
+        Ok(DocumentListOutput { documents, total })
     }
 }
 
