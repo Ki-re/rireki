@@ -42,7 +42,9 @@ to an employer only when the user says so.
 Record every ad you find, also those the user will not want.
 
 1. `listing_add` with what the ad says: `title`, `url`, `employer`, `city`, `description` and so on.
-   - Put the full text in `description`. The skills for CVs and letters need it.
+   - Put the full text in `description`. The skills for CVs and letters need it. If you had only a
+     teaser, or the ad has a new last day, call `listing_add` again: a longer `description` and
+     another `closes_on` replace the stored ones.
    - The ad hides the employer: leave `employer` out and put the recruiter in `advertiser`. What you
      work out yourself goes into `job_update` with `basis: inferred`.
 2. `created: false`: the ad was known. Read the job with `job_get` and go on from there.

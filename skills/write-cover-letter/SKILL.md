@@ -23,12 +23,14 @@ You are the lead: you choose what the letter says, a drafting subagent writes it
 
 1. `listing_get` for the ad (`job_get` lists the ads of a job). If the job already has an
    application that was or may have been sent, stop and tell the user. If the ad's text is missing
-   or cut off, get it first.
-2. The user's own documents: `document_list` with `masters: true`, once for each `kind` you need: `cv`, `cover_letter`,
-   and `facts` with `limit: 200`. If a `total` is higher than what came back, stop and tell the
-   user: you would miss sources. `document_get` the CV master, any letter template and every facts document. Leave
-   out a `motive-...` unless the user confirms that the reason is for this job, also when it names
-   the same company.
+   or cut off, get it first and store it: `listing_add` of the same ad with a longer `description`
+   replaces the short one.
+2. The user's own documents: `document_list` with `masters: true`, once for each `kind`: `cv`, `cover_letter` and
+   `facts`, with `limit: 200`. Then `kind: facts` with the `job_id`: what holds for this job only, such
+   as why the user wants it. If a `total` is higher than what came back, stop and tell the user: you
+   would miss sources. `document_get` the CV master, any letter template and the newest version of each facts
+   name. Leave out a `motive-...` without a job, unless the user confirms that it is the reason for
+   this job too.
    With several CVs, take the one in the letter's language, or else the closest to the job. Without
    one, stop and ask for it.
 3. Note the limits of the ad or form (length, language, file or text field) and what it asks every
@@ -59,8 +61,13 @@ Use only reasons fit for the employer to read. Without a reason, write without o
 
 **Store what the user adds** before using it, because reviewers check against stored sources:
 `document_add` with `kind: facts`, `format: text`, `confirmed_by`, and their exact words in `quote`.
-A motive gets its own `name`, such as `motive-example-coast`. To extend an existing facts document,
-send its whole text with the addition under the same `name`. Tell the user you stored it.
+
+- Why they want this job, the salary and the start date hold for this job only: send the `job_id`, and a
+  `name` such as `motive`.
+- What holds for every job has no `job_id`. To add to a list that exists, send only the new lines as
+  `source`, with its `name` and its newest version as `base_id` instead of `format`.
+
+Tell the user you stored it.
 
 ## 3. Choose language and tone
 

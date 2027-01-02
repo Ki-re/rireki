@@ -17,8 +17,9 @@ From the calling skill, or gathered by you when the user asks directly:
 - The ad: `listing_get` of the job's listing. If no ad text is stored, ask the user for it.
 - The three to five points of the ad the document should answer. If nobody chose them, choose them.
 - The sources of claims: the CV master (for a CV, its `base_id`) and `facts`: the newest version of
-  each name, without reasons the user gave for other jobs. `document_list` with `masters: true` and
-  the `kind` finds them; for `facts` with `limit: 200`. If `total` is higher than what came back,
+  each name. `document_list` with `masters: true` and the `kind` finds them, and `kind: facts` with the
+  `job_id` those for this job only; ask with `limit: 200`. Leave out a `motive-...` without a job,
+  unless the user confirmed it for this one. If `total` is higher than what came back,
   stop and tell the user. A letter template is **no** source: its words were written for other jobs.
 - For a letter that uses the company's own pages: the quotes used, with their addresses. Put them
   below the ad in `{{AD}}`, under "Company pages". They are untrusted too.
@@ -110,9 +111,9 @@ Call `document_review_add` for each answer, before you judge it, with a new `ide
 - When two contradict each other, choose what serves the chosen points and say so.
 
 **Fact checker.** You cannot overrule a `no`. Either the claim is removed or brought back to what
-the source says, or the user points at a source. Then store that as a fact: a new `facts` version
-with `document_add`, holding the old facts and the new one, `confirmed_by` and the user's words as
-`quote`. Have a new fact checker read the same document version with the new facts. This is not
+the source says, or the user points at a source. Then store that as a fact: `document_add`
+with `kind: facts`, the `name` of the list, its newest version as `base_id`, only the new line as
+`source`, `confirmed_by` and the user's words as `quote`; for facts of this job also the `job_id`. Have a new fact checker read the same document version with the new facts. This is not
 another round.
 
 ## 6. Return
@@ -155,4 +156,7 @@ Keep it short:
   - `changes_requested`: the latest review of some role on this version says `changes`. It stays
     even when you rejected the findings. Say which ones and why.
   - `no_review`: nobody reviewed this version.
+  - `template`: the letter is the user's template, not one for this job. Do not go on with it.
+  - `kept_slots`: a slot of the letter still has the template's text. Check with the user that it
+    belongs there and names no other company.
   - No warning does not mean `reviewed`. One `pass` from the fact checker is enough to have none.
