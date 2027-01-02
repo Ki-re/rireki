@@ -285,3 +285,125 @@ fn many_facts_do_not_hide_the_cv() {
     assert_eq!(cvs["documents"][0]["document_id"], json!(cv));
     assert_eq!(cvs["total"], 1);
 }
+
+#[test]
+fn an_unfinished_letter_is_reported() {
+    let store = Store::new();
+    let letter = MASTER.replace("Built things.", "Dear Other Company");
+    let add = |input: Value| text(&store.ok("document_add", input)["document"]["document_id"]);
+    let base = add(
+        json!({"kind": "cover_letter", "format": "latex", "source": letter,
+        "confirmed_by": "Kim Example", "quote": "my template"}),
+    );
+    let ad = store.plain_ad("owl");
+    let make = |slots: Value, blocks: Value| {
+        let id = add(
+            json!({"kind": "cover_letter", "job_id": ad.job, "base_id": base,
+            "slots": slots, "blocks": blocks}),
+        );
+        store.ok(
+            "document_review_add",
+            json!({"document_id": id, "reviewer": "fact-checker", "verdict": "pass"}),
+        );
+        id
+    };
+    let filled = make(json!({"acme.text": "Dear owls"}), json!(null));
+    let kept = make(json!({}), json!(null));
+    let dropped = make(json!({}), json!(["beta"]));
+    let cv = master(&store);
+    let application = store.begin(&ad.listing);
+    for (kind, document, warnings) in [
+        ("cover_letter", &filled, json!([])),
+        ("cover_letter", &dropped, json!([])),
+        (
+            "cover_letter",
+            &kept,
+            json!([{"document_id": kept, "warning": "kept_slots"}]),
+        ),
+        (
+            "cover_letter",
+            &base,
+            json!([{"document_id": base, "warning": "template"}]),
+        ),
+        // Whatever the file is called.
+        (
+            "other",
+            &base,
+            json!([{"document_id": base, "warning": "template"}]),
+        ),
+        ("cv", &cv, json!([])),
+    ] {
+        let files = json!([{"kind": kind, "name": "x.pdf", "sha256": "AB".repeat(32),
+            "document_id": document}]);
+        let input = json!({"application_id": application, "payload": {"files": files}});
+        let output = store.ok("application_prepare", input);
+        assert_eq!(output["warnings"], warnings, "{kind}");
+    }
+    // A hash in capitals is the same hash.
+    let job = store.ok("job_get", json!({"job_id": ad.job})).to_string();
+    assert!(job.contains(&"ab".repeat(32)) && !job.contains(&"AB".repeat(32)));
+}
+
+#[test]
+fn facts_grow_and_can_be_for_one_job() {
+    let store = Store::new();
+    let (owl, fox) = (store.plain_ad("owl"), store.plain_ad("fox"));
+    let input = |more: Value| {
+        let mut input = json!({"kind": "facts", "name": "about", "source": "b \\%<slot x>\n",
+            "confirmed_by": "Kim Example", "quote": "yes"});
+        for (name, value) in more.as_object().unwrap() {
+            input[name] = value.clone();
+        }
+        input
+    };
+    let add = |more: Value| store.ok("document_add", input(more))["document"].clone();
+    let first = add(json!({"format": "text", "source": "a"}))["document_id"].clone();
+    let second = add(json!({"base_id": first}));
+    assert_eq!(
+        (&second["version"], &second["format"]),
+        (&json!(2), &json!("text"))
+    );
+    let read = store.ok(
+        "document_get",
+        json!({"document_id": second["document_id"]}),
+    );
+    assert_eq!(read["source"], "a\nb \\%<slot x>\n");
+    assert_eq!(
+        (&read["slots"], &read["given_slots"]),
+        (&json!([]), &json!({}))
+    );
+
+    // For one job, with a list of its own under the same name.
+    let of_owl = add(json!({"format": "text", "source": "likes owls", "job_id": owl.job}));
+    assert_eq!(of_owl["version"], 1);
+    let base = of_owl["document_id"].clone();
+    let longer = add(json!({"base_id": base, "job_id": owl.job}))["document_id"].clone();
+    let list = |input: Value| store.ok("document_list", input)["total"].clone();
+    assert_eq!(list(json!({"masters": true})), 1);
+    assert_eq!(list(json!({"kind": "facts", "job_id": owl.job})), 2);
+    assert_eq!(list(json!({"kind": "facts", "job_id": fox.job})), 0);
+
+    let latest = second["document_id"].clone();
+    let cv = master(&store);
+    for wrong in [
+        json!({"base_id": first}),
+        json!({"base_id": latest, "name": "other"}),
+        json!({"base_id": latest, "job_id": owl.job}),
+        json!({"base_id": longer, "job_id": fox.job}),
+        json!({"base_id": longer}),
+        json!({"base_id": cv}),
+        json!({"base_id": latest, "format": "text"}),
+        json!({"base_id": latest, "source": " "}),
+        json!({"base_id": latest, "slots": {"a": "b"}}),
+        json!({"base_id": latest, "quote": null}),
+        json!({"format": "text", "job_id": owl.job, "confirmed_by": null}),
+    ] {
+        store.fails("document_add", input(wrong), "invalid_input");
+    }
+    // They are never sent.
+    let application = store.begin(&owl.listing);
+    let files = json!([{"kind": "other", "name": "x", "sha256": "ab".repeat(32),
+        "document_id": longer}]);
+    let input = json!({"application_id": application, "payload": {"files": files}});
+    store.fails("application_prepare", input, "invalid_input");
+}

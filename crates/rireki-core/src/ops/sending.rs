@@ -19,7 +19,7 @@ use crate::model::{
 use crate::normalize::visible;
 use crate::ops::applications::{Application, set_state, wrong_state};
 use crate::ops::claims::{Purpose, clear};
-use crate::ops::documents::{DocumentKind, document_for, review_warning};
+use crate::ops::documents::{DocumentKind, document_for, warnings};
 use crate::store::{Env, Tx, event};
 
 const MAX_FILES: usize = 20;
@@ -63,7 +63,7 @@ pub struct SentFile {
     pub kind: FileKind,
     /// Its name, without directories.
     pub name: String,
-    /// The SHA-256 of its content, as 64 lowercase hexadecimal digits.
+    /// The SHA-256 of its content, as 64 hexadecimal digits. Capitals are stored as small letters.
     pub sha256: String,
     /// The stored document it was built from.
     #[serde(default)]
@@ -105,16 +105,10 @@ impl Payload {
             if file.name.contains(['/', '\\']) {
                 return Err(invalid("files.name", "must be a name without directories"));
             }
-            let is_hash = file.sha256.len() == 64
-                && file
-                    .sha256
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'));
+            let is_hash =
+                file.sha256.len() == 64 && file.sha256.bytes().all(|b| b.is_ascii_hexdigit());
             if !is_hash {
-                return Err(invalid(
-                    "files.sha256",
-                    "must be 64 lowercase hexadecimal digits",
-                ));
+                return Err(invalid("files.sha256", "must be 64 hexadecimal digits"));
             }
             let kind = match file.kind {
                 FileKind::Cv => Some(DocumentKind::Cv),
@@ -190,7 +184,9 @@ pub struct ApplicationPrepareOutput {
 pub struct DocumentWarning {
     /// The document.
     pub document_id: DocumentId,
-    /// `no_review`, or `changes_requested` by the latest review of one of its reviewers.
+    /// `no_review`, or `changes_requested` by the latest review of one of its reviewers. Of a letter
+    /// also `template`, when it is the user's template and not written for this job, and
+    /// `kept_slots`, when a slot still has the template's text, which may name another company.
     pub warning: String,
 }
 
@@ -220,26 +216,25 @@ impl Op<Env> for ApplicationPrepare {
         for (id, kind) in &documents {
             document_for(tx, *id, *kind, application.job)?;
         }
+        let mut payload = input.payload.clone();
+        for file in &mut payload.files {
+            // PowerShell writes a hash in capitals.
+            file.sha256.make_ascii_lowercase();
+        }
         let id: PreparationId = tx.new_id();
         tx.conn().execute(
             "INSERT INTO preparations (id, application_id, payload, actor, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                id,
-                application.id,
-                Json(&input.payload),
-                tx.actor(),
-                tx.now()
-            ],
+            params![id, application.id, Json(&payload), tx.actor(), tx.now()],
         )?;
         let detail = json!({"preparation_id": id});
         event(tx, "application_prepared", application.about(), &detail)?;
         documents.sort_by_key(|(id, _)| *id);
         documents.dedup_by_key(|(id, _)| *id);
-        let mut warnings = Vec::new();
+        let mut all = Vec::new();
         for (document_id, _) in documents {
-            if let Some(warning) = review_warning(tx, document_id)? {
-                warnings.push(DocumentWarning {
+            for warning in warnings(tx, document_id)? {
+                all.push(DocumentWarning {
                     document_id,
                     warning: warning.to_owned(),
                 });
@@ -247,7 +242,7 @@ impl Op<Env> for ApplicationPrepare {
         }
         Ok(ApplicationPrepareOutput {
             preparation_id: id,
-            warnings,
+            warnings: all,
             next: "Show the user everything that will be sent and these warnings. Call \
                    application_approve only after the user said yes."
                 .to_owned(),

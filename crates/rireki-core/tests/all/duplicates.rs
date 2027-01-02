@@ -184,6 +184,64 @@ fn a_second_look_fills_gaps_and_changes_nothing_else() {
 }
 
 #[test]
+fn the_full_text_and_a_new_last_day_replace_the_old_ones() {
+    let store = Store::new();
+    let ad = |description: &str, closes: &str| {
+        json!({"title": "Baker", "url": "https://example.com/1", "employer": "Example",
+            "description": description, "closes_on": closes})
+    };
+    let first = store.ad(ad("Bakes ...", "2026-12-24"));
+    for (input, filled, description, closes) in [
+        (
+            ad("Bakes ...", "2026-12-24"),
+            json!([]),
+            "Bakes ...",
+            "2026-12-24",
+        ),
+        (
+            ad("Bakes bread at night.", "2026-12-24"),
+            json!(["description"]),
+            "Bakes bread at night.",
+            "2026-12-24",
+        ),
+        // A teaser on another page does not take the text away.
+        (
+            ad("Bakes", "2026-12-31"),
+            json!(["closes_on"]),
+            "Bakes bread at night.",
+            "2026-12-31",
+        ),
+        (
+            ad("", "2026-12-20"),
+            json!(["closes_on"]),
+            "Bakes bread at night.",
+            "2026-12-20",
+        ),
+    ] {
+        let output = store.ok("listing_add", input);
+        assert_eq!(output["filled"], filled);
+        assert_eq!(output["listing_id"], json!(first.listing));
+        let listing = store.ok("listing_get", json!({"listing_id": first.listing}));
+        assert_eq!(listing["description"], description);
+        assert_eq!(listing["closes_on"], closes);
+    }
+    // The history says what changed, not the text.
+    let job = store
+        .ok("job_get", json!({"job_id": first.job}))
+        .to_string();
+    assert!(
+        job.contains("listing_filled") && !job.contains("at night"),
+        "{job}"
+    );
+    // An import adds and changes nothing.
+    let longer = ad("Bakes bread and cakes every night.", "2027-01-31");
+    store.ok("import", json!({"rows": [{"listing": longer}]}));
+    let listing = store.ok("listing_get", json!({"listing_id": first.listing}));
+    assert_eq!(listing["description"], "Bakes bread at night.");
+    assert_eq!(listing["closes_on"], "2026-12-20");
+}
+
+#[test]
 fn a_recruiter_copy_stops_the_second_application() {
     for (first, second) in [
         (
