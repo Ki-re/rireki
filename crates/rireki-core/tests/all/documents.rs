@@ -415,3 +415,40 @@ fn facts_grow_and_can_be_for_one_job() {
     let input = json!({"application_id": application, "payload": {"files": files}});
     store.fails("application_prepare", input, "invalid_input");
 }
+
+#[test]
+fn the_name_of_a_file_is_not_stored_as_a_document() {
+    let store = Store::new();
+    let master = |kind: &str, source: &str| {
+        json!({"kind": kind, "name": "a", "format": "latex",
+        "source": source, "confirmed_by": "Kim Example", "quote": "yes"})
+    };
+    let input = master("cv", "@cv/master.tex\n");
+    let error = store.fails("document_add", input, "invalid_input");
+    assert_eq!(json!(error)["details"]["field"], "source");
+    // The name of somebody on a site.
+    store.ok("document_add", master("facts", "@kim"));
+}
+
+#[test]
+fn the_letter_template_of_the_skills_can_be_filled() {
+    let store = Store::new();
+    let source =
+        include_str!("../../../../skills/write-cover-letter/references/letter-template.tex");
+    let master = store.ok(
+        "document_add",
+        json!({"kind": "cover_letter", "name": "english", "format": "latex", "source": source,
+            "confirmed_by": "Kim Example", "quote": "use this one"}),
+    );
+    let slots: serde_json::Map<_, _> =
+        ["recipient", "date", "subject", "opening", "body", "closing"]
+            .iter()
+            .map(|name| (format!("letter.{name}"), json!("One & two\n\nThree")))
+            .collect();
+    let letter = store.ok(
+        "document_add",
+        json!({"kind": "cover_letter", "job_id": store.plain_ad("owl").job, "name": "english",
+            "base_id": master["document"]["document_id"], "slots": slots}),
+    );
+    assert_eq!(letter["kept_slots"], json!([]));
+}

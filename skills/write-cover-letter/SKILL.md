@@ -18,6 +18,9 @@ You are the lead: you choose what the letter says, a drafting subagent writes it
   a salary or start date. No hidden text, no keyword stuffing.
 - **Privacy.** Use only models the user already uses for their CV, never free-tier farms. Remove
   phone, email, postal address, birth date and profile links from all that subagents get.
+- **The user is away** when they said so or nobody can answer. Then do not wait: go on with what the
+  sources support and keep every question for the end. That covers no confirmation: store no fact or
+  master that they did not confirm, and approve and send nothing.
 
 ## 1. Read
 
@@ -46,7 +49,7 @@ of the letter. For a stated must-have, offer one plain sentence that says so and
 experience from the sources, without apology or "I am a fast learner"; the user decides. One sentence covers them
 all. If they want it, store it as a fact (below), such as "Kim has not used Kubernetes in production":
 without a source the fact checker may refuse it. If most must-haves are missing, first say so, ask only whether it is still worth applying, and
-wait.
+wait. If they are away, make it the first question at the end.
 
 Compare every duration in the sources with their dates. If "five years" no longer fits, ask the user,
 and take it out of what the drafter gets if they do not know. The fact checker will not notice.
@@ -160,8 +163,12 @@ Not "I am passionate about logistics", but "At Example Freight I planned 40 deli
   `kept_slots` must be empty. Read the result with `document_get`, including date and recipient
   outside the slots.
 
-If a PDF is required and there is no letter master, ask the user for one. You may propose a
-template; it becomes a master only when the user approves it in their own words.
+If a PDF is wanted and there is no letter master, ask the user for theirs or propose
+[letter-template.tex](references/letter-template.tex): a copy with their name and contact details from
+the CV master. Build it once and show it. It becomes a master only when
+the user approves it in their own words; store it as `prepare-master.md` of `tailor-cv` stores a CV,
+with `kind: cover_letter`. Until then store the letter as text. If the user is away, say that the PDF
+waits for that.
 
 ## 6. Review
 

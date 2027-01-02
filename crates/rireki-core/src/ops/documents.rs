@@ -304,6 +304,18 @@ fn sent_source(input: &DocumentAddInput) -> Result<String> {
     }
     max_chars("source", &source, MAX_SOURCE)?;
     visible("source", &source)?;
+    // What some programs take for the content of a file. Stored, it would be the whole document. A
+    // fact can be such a word.
+    if input.kind != DocumentKind::Facts
+        && source.starts_with('@')
+        && !source.trim().contains(char::is_whitespace)
+    {
+        return Err(
+            invalid("source", "must be the text, not the name of a file").with_hint(
+                "On the command line, `--field-file source=<file>` sends the content of a file.",
+            ),
+        );
+    }
     Ok(source)
 }
 

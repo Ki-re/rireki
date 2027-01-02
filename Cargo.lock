@@ -126,11 +126,12 @@ dependencies = [
 
 [[package]]
 name = "dodai"
-version = "0.2.1"
-source = "git+https://github.com/Ki-re/dodai?tag=v0.2.1#b5e65fe2942cfeda32a205254b602e4da1476d28"
+version = "0.2.2"
+source = "git+https://github.com/Ki-re/dodai?tag=v0.2.2#5ad99cb43db5f7ffcd850812474e100c4456a6fb"
 dependencies = [
  "clap",
  "rusqlite",
+ "same-file",
  "schemars",
  "serde",
  "serde_json",
@@ -379,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "rireki-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dodai",
  "rireki-core",
@@ -388,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "rireki-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dodai",
  "rusqlite",
@@ -440,6 +441,15 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "same-file"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
+dependencies = [
+ "winapi-util",
+]
 
 [[package]]
 name = "schemars"
@@ -715,6 +725,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "winapi-util"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

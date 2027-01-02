@@ -33,8 +33,9 @@ Call `application_list`. Without a `state` it returns what is unfinished:
 | `claimed` | Someone began and did not send. Go on only if it is yours or the user says so. Otherwise leave it, or `application_release` with a reason once the user confirms it was left behind |
 | `unconfirmed` | It may have gone out. Look at the site and the user's mail, then `application_resolve`. If you can look at neither, leave it and ask the user |
 
-When the user asks what is open or what to do next, call `attention_list`. It adds the jobs whose ad
-closes soon and the applications without news for long. It is a list, not an order: apply or write
+When the user asks what is open or what to do next, call `attention_list`. It adds the interviews to
+come, the jobs whose ad closes soon, the applications without news for long, and the open jobs that
+may be the same as one applied to. It is a list, not an order: apply or write
 to an employer only when the user says so.
 
 ## Record an ad
@@ -67,7 +68,8 @@ The user does not want a job: `job_update` with `disposition: skipped` and their
 ## Apply
 
 1. `application_begin` with the `listing_id` of the ad you will apply through. Tell the user about
-   the applications it lists under `same_employer`.
+   the applications it lists under `same_employer`, and about `ad_closed` in `warnings`: look first
+   whether the ad still takes applications.
 2. Get the documents ready, with `tailor-cv` and `write-cover-letter` if the user wants them
    tailored. Open the form and fill it in, but do not submit it. If you cannot reach the form, stop
    here and tell the user: you do not know what would be sent.
@@ -101,7 +103,9 @@ distinct to get past one; do it only because it is true.
 
 ## Afterwards
 
-- An answer arrives: `application_outcome` with the `result` and the day.
+- An answer arrives: `application_outcome` with the `result` and the day it came. For an invitation to
+  an `interview` or a `screening`, `on` is the day it takes place, and the hour and place go into `note`.
+  If it is moved or called off, record it again with the old day in `moved_from`.
 - The user applied by hand, or you learn of an old application: `application_record`. If nobody knows
   whether it went out, its `state` is `unconfirmed`.
 
@@ -111,7 +115,8 @@ distinct to get past one; do it only because it is true.
   identical call after a lost answer. `application_send_start` takes none: if its answer is lost,
   look with `application_list`.
 - Repeat a failed call unchanged only when `retryable` is true.
-- On the command line, send JSON on stdin. Shells change quotes in arguments.
+- On the command line, send JSON on stdin. Shells change quotes in arguments. The text of a file goes in
+  with `--field-file <field>=<file>`, such as an ad or a CV; `<field>=@<file>` does not read it.
 - Say who you are with `--actor` or `RIREKI_ACTOR`, so that the user can tell sessions apart.
 - The user wants a copy: `store_backup` for a backup, `job_export` for a table in a spreadsheet. Put
   it where they say: an absolute path on a local disk, or a folder there. Replace an older copy with

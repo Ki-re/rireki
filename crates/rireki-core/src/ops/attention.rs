@@ -1,19 +1,20 @@
 //! What somebody should look at now.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use dodai::op::{OpKind, Paths};
+use dodai::time::Timestamp;
 use dodai::validate::invalid;
 use dodai::{Op, Result};
-use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{Board, Sent};
 use crate::model::{
-    ApplicationBrief, ApplicationId, ApplicationState, Day, JobId, JobStatus, JobSummary, ListingId,
+    ApplicationBrief, ApplicationId, ApplicationState, Day, JobId, JobStatus, JobSummary,
+    ListingId, Outcome,
 };
-use crate::ops::applications::{check_limit, default_limit};
+use crate::ops::applications::{check_limit, default_limit, shifted};
 use crate::ops::claims::{Purpose, clear};
 use crate::store::{Env, Tx};
 
@@ -52,6 +53,10 @@ pub struct AttentionListOutput {
     pub unfinished_total: u32,
     /// Those, oldest first. Settle the `unconfirmed` ones by looking, never by sending again.
     pub unfinished: Vec<Waiting>,
+    /// How many interviews and screenings are to come.
+    pub upcoming_total: u32,
+    /// Those, the next one first. Tell the user about them.
+    pub upcoming: Vec<Upcoming>,
     /// How many jobs close soon.
     pub closing_total: u32,
     /// Jobs without a sent application whose ad closes soon, the first to close first.
@@ -61,6 +66,40 @@ pub struct AttentionListOutput {
     /// Sent applications without a final result and without news, the longest silence first. Ask
     /// the user whether to write to the employer.
     pub silent: Vec<Waiting>,
+    /// How many open jobs may be the same as one with an application.
+    pub unclear_total: u32,
+    /// Those, newest first. Compare them with `job_get`, or ask the user.
+    pub unclear: Vec<Unclear>,
+}
+
+/// An interview or a screening to come.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Upcoming {
+    /// The job.
+    pub job_id: JobId,
+    /// The title of its first ad.
+    pub title: String,
+    /// Who hires, when known.
+    pub employer: Option<String>,
+    /// The application.
+    pub application_id: ApplicationId,
+    /// Which of the two it is.
+    pub result: Outcome,
+    /// The day.
+    pub on: Day,
+    /// What was noted, such as the hour.
+    pub note: String,
+    /// When it was recorded.
+    pub recorded_at: Timestamp,
+}
+
+/// An open job that may be the same as one with an application.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Unclear {
+    /// The job.
+    pub job: JobSummary,
+    /// The jobs with the applications.
+    pub same_as: Vec<JobId>,
 }
 
 /// An application that waits for something.
@@ -94,8 +133,9 @@ pub struct Closing {
 
 impl Op<Env> for AttentionList {
     const NAME: &'static str = "attention_list";
-    const DESCRIPTION: &'static str = "List what needs attention: unfinished applications, jobs \
-        whose ad closes soon, and sent applications without news for long. Call it when the user \
+    const DESCRIPTION: &'static str = "List what needs attention: unfinished applications, \
+        interviews to come, jobs whose ad closes soon, sent applications without news for long, \
+        and open jobs that may be the same as one applied to. Call it when the user \
         asks what is open or what to do next. It is no permission to apply or to write to anyone.";
     const KIND: OpKind = OpKind::Read;
     const PATHS: Paths = Paths::None;
@@ -128,6 +168,8 @@ impl Op<Env> for AttentionList {
             }
         }
 
+        let upcoming = upcoming(tx, &board, today)?;
+        let unclear = unclear(&board);
         let last = shifted(tx, today, i64::from(input.closing_within_days))?;
         let closing: Vec<_> = closing(tx, today, last)?
             .into_iter()
@@ -139,6 +181,8 @@ impl Op<Env> for AttentionList {
             today,
             unfinished_total: count(unfinished.len()),
             unfinished: waiting(&board, unfinished, limit),
+            upcoming_total: count(upcoming.len()),
+            upcoming: upcoming.into_iter().take(limit).collect(),
             closing_total: count(closing.len()),
             closing: closing
                 .into_iter()
@@ -154,6 +198,15 @@ impl Op<Env> for AttentionList {
                 .collect(),
             silent_total: count(silent.len()),
             silent: waiting(&board, silent, limit),
+            unclear_total: count(unclear.len()),
+            unclear: unclear
+                .into_iter()
+                .take(limit)
+                .map(|(job, same_as)| Unclear {
+                    job: board.summary(job),
+                    same_as,
+                })
+                .collect(),
         })
     }
 }
@@ -188,20 +241,81 @@ fn waiting(board: &Board, mut found: Vec<(Day, &Sent)>, limit: usize) -> Vec<Wai
         .collect()
 }
 
-fn shifted(tx: &Tx<'_>, day: Day, days: i64) -> Result<Day> {
-    Ok(tx.conn().query_row(
-        "SELECT date(?1, ?2 || ' days')",
-        params![day, days],
-        |row| row.get(0),
-    )?)
+/// The meetings from `today` on, of applications that are not over.
+fn upcoming(tx: &Tx<'_>, board: &Board, today: Day) -> Result<Vec<Upcoming>> {
+    let running: HashMap<ApplicationId, JobId> = board
+        .jobs()
+        .flat_map(|job| board.sent(job))
+        .filter(|sent| sent.state == ApplicationState::Submitted && !sent.is_over())
+        .map(|sent| (sent.id, sent.job))
+        .collect();
+    let mut query = tx.conn().prepare_cached(&format!(
+        "{OUTCOMES} SELECT application_id, result, on_date, note, created_at FROM standing
+         WHERE on_date >= ?1 ORDER BY on_date, seq",
+    ))?;
+    let rows = query.query_map([today], |row| {
+        Ok((
+            row.get::<_, ApplicationId>(0)?,
+            row.get::<_, Outcome>(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    })?;
+    let mut found = Vec::new();
+    for row in rows {
+        let (application_id, result, on, note, recorded_at) = row?;
+        let Some(&job_id) = running.get(&application_id) else {
+            continue;
+        };
+        if result.is_meeting() {
+            let job = board.summary(job_id);
+            found.push(Upcoming {
+                job_id,
+                title: job.title,
+                employer: job.employer,
+                application_id,
+                result,
+                on,
+                note,
+                recorded_at,
+            });
+        }
+    }
+    Ok(found)
 }
+
+/// The open jobs that `clear` refuses as a possible duplicate, newest first, with the jobs whose
+/// applications are in the way.
+fn unclear(board: &Board) -> Vec<(JobId, Vec<JobId>)> {
+    // From the jobs with applications, because there are far fewer of them than open ones. The rules
+    // say the same of two jobs in either order.
+    let mut found: BTreeMap<JobId, Vec<JobId>> = BTreeMap::new();
+    for applied in board.jobs().filter(|job| !board.sent(*job).is_empty()) {
+        for other in board.candidates(applied) {
+            if other.status == JobStatus::Open {
+                found.entry(other.job_id).or_default().push(applied);
+            }
+        }
+    }
+    found.into_iter().rev().collect()
+}
+
+/// The outcomes without the meetings that were moved to another day or called off later on.
+const OUTCOMES: &str = "WITH moved AS MATERIALIZED (
+       SELECT application_id, at, json_extract(detail, '$.moved_from') AS day FROM events
+       WHERE kind = 'outcome_recorded' AND json_extract(detail, '$.moved_from') IS NOT NULL),
+     standing AS (
+       SELECT * FROM outcomes o WHERE NOT EXISTS (
+         SELECT 1 FROM moved m WHERE m.application_id = o.application_id AND m.day = o.on_date
+           AND m.at > o.created_at AND o.result IN ('interview', 'screening')))";
 
 /// The day of the latest outcome of each application.
 fn last_news(tx: &Tx<'_>) -> Result<HashMap<ApplicationId, Day>> {
-    let mut query = tx.conn().prepare_cached(
-        "SELECT application_id, max(coalesce(on_date, date(created_at)))
-         FROM outcomes GROUP BY application_id",
-    )?;
+    let mut query = tx.conn().prepare_cached(&format!(
+        "{OUTCOMES} SELECT application_id, max(coalesce(on_date, date(created_at)))
+         FROM standing GROUP BY application_id",
+    ))?;
     let days = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(days.collect::<rusqlite::Result<_>>()?)
 }

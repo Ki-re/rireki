@@ -12,7 +12,7 @@ use serde_json::json;
 
 use crate::board::{Board, Sent};
 use crate::model::{
-    ApplicationBrief, ApplicationId, ApplicationState, JobId, JobStatus, ListingId, code,
+    ApplicationBrief, ApplicationId, ApplicationState, Day, JobId, JobStatus, ListingId, code,
     required_note,
 };
 use crate::ops::applications::{Application, set_state, wrong_state};
@@ -222,6 +222,10 @@ pub struct ApplicationBeginOutput {
     pub supersedes: Vec<ApplicationId>,
     /// Applications to other jobs at the same employer. Tell the user about them.
     pub same_employer: Vec<OtherApplication>,
+    /// `ad_closed` when the last day of this ad has passed. Look whether it still takes
+    /// applications, and tell the user.
+    #[serde(default)]
+    pub warnings: Vec<String>,
     /// What to do next.
     pub next: String,
 }
@@ -240,8 +244,8 @@ impl Op<Env> for ApplicationBegin {
     const DESCRIPTION: &'static str = "Claim a job before you apply to it. Always call this \
         before you fill in an application, on any site. If it refuses, do not apply. It refuses \
         when the job, or one that may be the same, has an application, and when the user skipped \
-        the job. Next: `application_prepare`, `application_approve`, `application_send_start`, \
-        submit, `application_resolve`.";
+        the job. Tell the user about its `warnings`. Next: `application_prepare`, \
+        `application_approve`, `application_send_start`, submit, `application_resolve`.";
     const KIND: OpKind = OpKind::Write {
         idempotency: Idempotency::Required,
     };
@@ -282,6 +286,11 @@ impl Op<Env> for ApplicationBegin {
         };
         let detail = json!({"reapply_reason": reason, "supersedes": supersedes});
         event(tx, "application_begun", about, &detail)?;
+        let is_closed: bool = tx.conn().query_row(
+            "SELECT coalesce(closes_on < ?2, 0) FROM listings WHERE id = ?1",
+            params![input.listing_id, Day::of(tx.now())],
+            |row| row.get(0),
+        )?;
         let same_employer = board
             .at_same_employer(job)
             .into_iter()
@@ -295,6 +304,10 @@ impl Op<Env> for ApplicationBegin {
             job_id: job,
             supersedes,
             same_employer,
+            warnings: is_closed
+                .then(|| "ad_closed".to_owned())
+                .into_iter()
+                .collect(),
             next: "Call application_prepare with exactly what will be sent, show it to the user, \
                    then application_approve. Do not submit yet."
                 .to_owned(),

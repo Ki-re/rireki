@@ -348,10 +348,40 @@ pub(crate) fn check_limit(limit: u32) -> Result<()> {
     Err(invalid("limit", "must be from 1 to 200"))
 }
 
+/// The day so many days later.
+pub(crate) fn shifted(tx: &Tx<'_>, day: Day, days: i64) -> Result<Day> {
+    Ok(tx.conn().query_row(
+        "SELECT date(?1, ?2 || ' days')",
+        params![day, days],
+        |row| row.get(0),
+    )?)
+}
+
+/// Fails for a day that is still to come. Only an interview or a screening `result` has one.
+pub(crate) fn check_day(
+    tx: &Tx<'_>,
+    field: &str,
+    day: Option<Day>,
+    result: Option<Outcome>,
+) -> Result<()> {
+    let is_planned = result.is_some_and(Outcome::is_meeting);
+    // The store's days are in UTC, and where the user is it can be tomorrow already.
+    let last = shifted(tx, Day::of(tx.now()), if is_planned { 366 } else { 1 })?;
+    match day {
+        Some(day) if day > last && is_planned => Err(invalid(field, "must be within a year")),
+        Some(day) if day > last => Err(invalid(field, "must not be in the future").with_hint(
+            "Only the day of an `interview` or `screening` can be one that is still to come.",
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// The applications, newest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ApplicationListOutput {
-    /// How many there are in this state.
+    /// The states that were looked at. Applications in others are not counted.
+    pub states: Vec<ApplicationState>,
+    /// How many there are in these states.
     pub total: u32,
     /// The newest of them, without what was sent.
     pub applications: Vec<ApplicationView>,
@@ -359,8 +389,8 @@ pub struct ApplicationListOutput {
 
 impl Op<Env> for ApplicationList {
     const NAME: &'static str = "application_list";
-    const DESCRIPTION: &'static str = "List applications by state. Without a state it lists the \
-        unfinished ones: call it after a restart or compaction. Continue a `claimed` one that is \
+    const DESCRIPTION: &'static str = "List applications by state. Without a state it lists only \
+        the unfinished ones, not those that were sent: call it after a restart or compaction. Continue a `claimed` one that is \
         yours; for an `unconfirmed` one check the site, then call `application_resolve`.";
     const KIND: OpKind = OpKind::Read;
     const PATHS: Paths = Paths::None;
@@ -384,6 +414,7 @@ impl Op<Env> for ApplicationList {
             |row| row.get(0),
         )?;
         Ok(ApplicationListOutput {
+            states: states.to_vec(),
             total,
             applications: read(tx, Which::States(states), false, input.limit)?,
         })
