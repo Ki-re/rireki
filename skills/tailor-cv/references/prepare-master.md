@@ -32,7 +32,7 @@ Helped move the booking system to PostgreSQL.
 Show the diff and ask for approval. Then store the full marked source. Never retype it, also not when it
 had its markers already: let the command line read the file, with the other fields on stdin:
 
-`rireki document_add --json - --field-file source=<file> --idempotency-key <key>`
+`rireki document_add --json - --field-file source=<file> --actor <you> --idempotency-key <key>`
 
 The `document.sha256` of the answer has to be the SHA-256 of the file. Do not send a
 master over MCP: a version never changes, and a typing error would stay in it. Without the command

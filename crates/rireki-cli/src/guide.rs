@@ -79,6 +79,8 @@ Command line
   rireki <operation> --json-file <file>   read the input object from a file
   rireki <operation> --field-file <field>=<file>
                                           give a field the exact text of a file
+  rireki <operation> --raw <field> --out <file>
+                                          write one text of the result to a new file
   rireki batch                            one call per line of stdin
   rireki mcp                              serve the operations as MCP tools
 
